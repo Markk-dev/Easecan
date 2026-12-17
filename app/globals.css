@@ -924,8 +924,6 @@ textarea.input {
   }
 }
 
-/* toasts: a slim paper strip with the buttons' ink edge; the title and its detail run on one line, two at most. They
-   slide in from the side (from the bottom on a phone) and can be swiped away. */
 .toasts {
   position: fixed;
   z-index: 200;

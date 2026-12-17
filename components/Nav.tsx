@@ -72,6 +72,18 @@ export default function Nav() {
   const path = usePathname() || '/';
   if (path === '/' || path === '/index.html') return <LandingNav />;
   const cur = path.endsWith('/') ? path : path + '/';
+  if (cur.startsWith('/grade/link/')) {
+    return (
+      <nav className="nav app-nav" aria-label="Main">
+        <div className="nav-in">
+          <div className="nav-left">
+            <Link href="/grade/" className="brand" aria-label="Easecan"><Logo h={24} /></Link>
+          </div>
+          <div id="nav-sections" className="nav-sections" />
+        </div>
+      </nav>
+    );
+  }
   return (
     <>
       <nav className="nav app-nav" aria-label="Main">

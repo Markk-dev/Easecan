@@ -2,20 +2,34 @@
 /* Answer key: click a choice (or type its letter on a focused row: the row moves on by itself). Keys found in the Word
    file are filled in. Ctrl/⌘-click, or holding a letter on a touch screen, accepts a second answer. The choices sit in
    fixed columns, so A is always under A whatever an item's number of choices. */
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Ico from '@/components/icons';
 import Panel from './Panel';
 import { GradeExam } from '@/lib/omr/store';
 import { toast } from '@/lib/toast';
 
-export default function KeyTab({ e, set }: { e: GradeExam; set: (f: (e: GradeExam) => GradeExam) => void }) {
+export default function KeyTab({ e, set, onDone }: { e: GradeExam; set: (f: (e: GradeExam) => GradeExam) => void; onDone?: () => void }) {
   const [only, setOnly] = useState<'all' | 'missing'>('all');
   const [paste, setPaste] = useState('');
   const [pasteOpen, setPasteOpen] = useState(false);
   const rows = useRef<(HTMLDivElement | null)[]>([]);
   const gradable = e.exam.questions.filter(q => q.kind !== 'open');
   const keyed = gradable.filter(q => e.key[q.n]?.length).length;
-  const setKey = (n: number, v: string[]) => set(x => { const key = { ...x.key }; if (v.length) key[n] = v; else delete key[n]; return { ...x, key, updated: Date.now() }; });
+  const left = gradable.length - keyed;
+  // only auto-advance to Answer sheet when completing a key that had missing items (not while tweaking one already-set answer)
+  const hadMissing = useRef(left > 0);
+  const advanceTimer = useRef<number | null>(null);
+  useEffect(() => () => { if (advanceTimer.current !== null) clearTimeout(advanceTimer.current); }, []);
+  const setKey = (n: number, v: string[]) => {
+    const finishes = hadMissing.current && left === 1 && !e.key[n]?.length && v.length > 0;
+    set(x => { const key = { ...x.key }; if (v.length) key[n] = v; else delete key[n]; return { ...x, key, updated: Date.now() }; });
+    if (finishes && onDone) {
+      hadMissing.current = false;
+      toast.success('Answer key complete', 'Pick a paper size for the answer sheet.');
+      if (advanceTimer.current !== null) clearTimeout(advanceTimer.current);
+      advanceTimer.current = window.setTimeout(() => { advanceTimer.current = null; onDone(); }, 220);
+    }
+  };
   const toggle = (n: number, l: string, add: boolean) => {
     const cur = e.key[n] || [];
     setKey(n, cur.includes(l) ? cur.filter(x => x !== l) : add ? [...cur, l].sort() : [l]);
@@ -43,8 +57,11 @@ export default function KeyTab({ e, set }: { e: GradeExam; set: (f: (e: GradeExa
     if (pairs.length) pairs.forEach(m => put(+m[1] - 1, m[2][0]));
     else [...paste.replace(/[^A-Ha-hTtFf]/g, '')].forEach((c, i) => put(i, c));
     if (!n) { toast.warn('No answers found', 'Paste like "1 B 2 C" or "BCADA".'); return; }
+    const complete = gradable.length > 0 && gradable.every(q => key[q.n]?.length);
+    const shouldAdvance = left > 0 && complete && !bad.length && !!onDone;
     set(x => ({ ...x, key, updated: Date.now() })); setPaste(''); setPasteOpen(false);
     if (bad.length) toast.warn(`${n} set, ${bad.length} skipped`, `Not a choice on item ${bad.slice(0, 6).join(', ')}${bad.length > 6 ? '…' : ''}`);
+    else if (shouldAdvance) { hadMissing.current = false; toast.success(`${n} answers set`, 'Pick a paper size for the answer sheet.'); onDone!(); }
     else toast.success(`${n} answers set`);
   };
   const onKey = (ev: React.KeyboardEvent, i: number) => {
@@ -56,7 +73,6 @@ export default function KeyTab({ e, set }: { e: GradeExam; set: (f: (e: GradeExa
   };
   let idx = -1;
   const most = Math.max(2, ...gradable.map(q => q.choices.length));
-  const left = gradable.length - keyed;
   return (
     <div className="g-panel">
       <div className="k-bar">
@@ -64,7 +80,8 @@ export default function KeyTab({ e, set }: { e: GradeExam; set: (f: (e: GradeExa
         <div className="k-tools">
           <div className="seg"><button aria-pressed={only === 'all'} onClick={() => setOnly('all')}>All</button><button aria-pressed={only === 'missing'} onClick={() => setOnly('missing')} disabled={!left && only === 'all'}>Not keyed</button></div>
           <button className="btn sm" onClick={() => setPasteOpen(true)} aria-haspopup="dialog"><Ico n="clipboard" s={17} />Paste key</button>
-          <button className="btn sm ghost icon" disabled={!keyed} aria-label="Clear the key" title="Clear the key" onClick={() => { const old = e.key; set(x => ({ ...x, key: {} })); toast('Key cleared', { action: { label: 'Undo', run: () => set(x => ({ ...x, key: old })) } }); }}><Ico n="eraser" s={18} /></button>
+          {!left && onDone && <button className="btn sm primary" onClick={onDone}>Answer sheet<Ico n="right" s={16} /></button>}
+          <button className="btn sm ghost icon" disabled={!keyed} aria-label="Clear the key" title="Clear the key" onClick={() => { const old = e.key; hadMissing.current = true; set(x => ({ ...x, key: {} })); toast('Key cleared', { action: { label: 'Undo', run: () => { hadMissing.current = gradable.some(q => !old[q.n]?.length); set(x => ({ ...x, key: old })); } } }); }}><Ico n="eraser" s={18} /></button>
         </div>
       </div>
       <Panel open={pasteOpen} onClose={() => setPasteOpen(false)} title="Paste the key" description={'Like "1 B 2 C", or the letters in order.'} width={420}

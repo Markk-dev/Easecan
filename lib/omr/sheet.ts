@@ -167,3 +167,29 @@ export function sheetSvg(L: SheetLayout, opt: { fills?: Record<number, string[]>
   out.push('</svg>');
   return out.join('');
 }
+
+/** CSS @page size for a paper's stock so browsers select the matching PDF page or printer tray */
+export function pageCssSize(paper: PaperId): string {
+  const id = stockOf(paper).id;
+  if (id === 'a4') return 'A4 portrait';
+  if (id === 'short') return 'letter portrait';
+  return '8.5in 13in';
+}
+
+/** One full printable page with all `cols × rows` copies of `L` inside a single SVG (mm viewBox) */
+export function pageSvg(L: SheetLayout, paper: PaperId): string {
+  const P = PAPERS[paper] || PAPERS['q-folio'];
+  const per = P.page.cols * P.page.rows;
+  const inner = sheetSvg(L, { outline: per > 1 }).replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '');
+  const out: string[] = [
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${P.page.w} ${P.page.h}" preserveAspectRatio="xMidYMid meet" font-family="Inter, Arial, Helvetica, sans-serif">`,
+    `<rect width="${P.page.w}" height="${P.page.h}" fill="#fff"/>`,
+  ];
+  for (let i = 0; i < per; i++) {
+    const c = i % P.page.cols, r = Math.floor(i / P.page.cols);
+    const x = f(c * P.w), y = f(r * P.h);
+    out.push(x || y ? `<g transform="translate(${x} ${y})">${inner}</g>` : inner);
+  }
+  out.push('</svg>');
+  return out.join('');
+}

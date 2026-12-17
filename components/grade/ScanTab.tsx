@@ -3,10 +3,13 @@
    blurred frame never counts), then the scanner waits for the next paper. Photos can be added instead of the camera. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Ico from '@/components/icons';
-import { GradeExam, layoutOf, Paper, scorePaper, uid } from '@/lib/omr/store';
+import { GradeExam, layoutOf, Paper, passMark, scorePaper, uid } from '@/lib/omr/store';
 import type { ScanResult } from '@/lib/omr/scan';
 import { PAPERS, SheetLayout } from '@/lib/omr/sheet';
+import type { HostSync } from '@/lib/omr/sync';
 import { toast } from '@/lib/toast';
+import { usePhone } from './Panel';
+import QrCode from './QrCode';
 
 type Job = { kind: 'scan'; frame: ArrayBuffer; w: number; h: number; layout: SheetLayout; seq: number };
 type Reader = { run: (img: ImageData, layout: SheetLayout) => Promise<ScanResult>; close: () => void };
@@ -49,7 +52,26 @@ async function decodeBitmap(f: File): Promise<ImageBitmap> {
   }
 }
 
-export default function ScanTab({ e, papers, setPapers, review, toResults }: { e: GradeExam; papers: Paper[]; setPapers: (f: (p: Paper[]) => Paper[]) => void; review: (id: string) => void; toResults: () => void }) {
+const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+export default function ScanTab({
+  e, papers, setPapers, review, toResults, sync, onSaved, onRemoved, hidePair, mode = 'local',
+}: {
+  e: GradeExam;
+  papers: Paper[];
+  setPapers: (f: (p: Paper[]) => Paper[]) => void;
+  review?: (id: string) => void;
+  toResults?: () => void;
+  sync?: HostSync;
+  onSaved?: (p: Paper) => void;
+  onRemoved?: (paperId: string) => void;
+  hidePair?: boolean;
+  mode?: 'local' | 'link';
+}) {
+  const linkedMode = mode === 'link';
+  const phone = usePhone();
+  const [showPhonePair, setShowPhonePair] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [on, setOn] = useState(false);
   const [status, setStatus] = useState<{ state: 'look' | 'near' | 'lock' | 'done'; text: string }>({ state: 'look', text: 'Starting camera…' });
   const [last, setLast] = useState<Paper | null>(null);
@@ -59,22 +81,44 @@ export default function ScanTab({ e, papers, setPapers, review, toResults }: { e
   const [busyFiles, setBusyFiles] = useState(0);
   const video = useRef<HTMLVideoElement>(null); const overlay = useRef<HTMLCanvasElement>(null);
   const stream = useRef<MediaStream | null>(null); const reader = useRef<Reader | null>(null);
+  const eRef = useRef(e); eRef.current = e;
   const layout = useRef(layoutOf(e)); layout.current = layoutOf(e);
+  const onSavedRef = useRef(onSaved); onSavedRef.current = onSaved;
+  const onRemovedRef = useRef(onRemoved); onRemovedRef.current = onRemoved;
   const prev = useRef(''); const saved = useRef(''); const pausedUntil = useRef(0);
+  const copyTimer = useRef<number | null>(null);
+  const autoStarted = useRef(false);
 
   useEffect(() => { reader.current = makeReader(); return () => reader.current?.close(); }, []);
+  useEffect(() => () => { if (copyTimer.current !== null) clearTimeout(copyTimer.current); }, []);
+  // Auto-generate the pairing QR when opening Scan on a laptop/tablet (kept collapsed on phones unless tapped)
+  useEffect(() => {
+    if (hidePair || !sync || autoStarted.current) return;
+    if (window.matchMedia('(max-width: 720px)').matches) return;
+    autoStarted.current = true;
+    sync.start();
+  }, [hidePair, sync]);
 
   const papersNow = useRef(papers); papersNow.current = papers;
   const save = useCallback((r: ScanResult, source: Paper['source']) => {
-    const p: Paper = { id: uid(), at: Date.now(), studentId: '', name: '', answers: r.answers, overrides: {}, source, ...scorePaper(e, r.answers, {}) };
+    const curExam = eRef.current;
+    const p: Paper = { id: uid(), at: Date.now(), studentId: '', name: '', answers: r.answers, overrides: {}, source, ...scorePaper(curExam, r.answers, {}) };
     // sheets carry no student ID, so a sheet scanned twice shows up as the very same answers
     const marks = (a: ScanResult['answers']) => a.map(x => x.marked.join('')).join('|');
     const same = papersNow.current.find(x => marks(x.answers) === marks(r.answers) && r.answers.some(a => a.marked.length));
     setPapers(list => [p, ...list]);
-    if (same) toast('Same answers as a paper already scanned', { kind: 'warn', body: `${same.name || 'An earlier paper'} has the very same marks. Scanned twice?`, action: { label: 'Undo', run: () => setPapers(l => l.filter(x => x.id !== p.id)) } });
-    else if (r.detectedPaper && r.detectedPaper !== e.paper) toast.info(`Matched ${PAPERS[r.detectedPaper].label} sheet`, 'Read it with the layout of the paper it was printed on.');
+    onSavedRef.current?.(p);
+    if (same) {
+      toast('Same answers as a paper already scanned', {
+        kind: 'warn',
+        body: `${same.name || 'An earlier paper'} has the very same marks. Scanned twice?`,
+        action: { label: 'Undo', run: () => { setPapers(l => l.filter(x => x.id !== p.id)); onRemovedRef.current?.(p.id); } },
+      });
+    } else if (r.detectedPaper && r.detectedPaper !== curExam.paper) {
+      toast.info(`Matched ${PAPERS[r.detectedPaper].label} sheet`, 'Read it with the layout of the paper it was printed on.');
+    }
     return p;
-  }, [e, setPapers]);
+  }, [setPapers]);
 
   const draw = (r: ScanResult | null) => {
     const c = overlay.current, v = video.current; if (!c || !v) return;
@@ -121,16 +165,16 @@ export default function ScanTab({ e, papers, setPapers, review, toResults }: { e
         }
         setPartial(null);
         const s = sig(r);
-        if (s === saved.current) { setStatus({ state: 'done', text: 'Saved. Next paper' }); continue; }
+        if (s === saved.current) { setStatus({ state: 'done', text: linkedMode ? 'Sent. Next paper' : 'Saved. Next paper' }); continue; }
         if (s !== prev.current) { prev.current = s; setStatus({ state: 'lock', text: 'Hold still…' }); continue; }
         // two reads agree: keep it
         saved.current = s; prev.current = ''; beep(true);
         const p = save(r, 'camera'); setLast(p); pausedUntil.current = Date.now() + 900;
-        setStatus({ state: 'done', text: 'Saved. Next paper' });
+        setStatus({ state: 'done', text: linkedMode ? 'Sent. Next paper' : 'Saved. Next paper' });
       }
     })();
     return () => { alive = false; stream.current?.getTracks().forEach(t => t.stop()); stream.current = null; setZoom(null); setTorch(null); };
-  }, [on, save]);
+  }, [linkedMode, on, save]);
 
   const setTrack = (c: Record<string, unknown>) => { const t = stream.current?.getVideoTracks()[0]; t?.applyConstraints({ advanced: [c as MediaTrackConstraintSet] }).catch(() => {}); };
   const addPhotos = async (files: FileList) => {
@@ -147,30 +191,131 @@ export default function ScanTab({ e, papers, setPapers, review, toResults }: { e
       } catch { bad.push(f.name); }
       setBusyFiles(n => n - 1);
     }
-    if (ok) toast.success(`${ok} paper${ok > 1 ? 's' : ''} graded`);
+    if (ok) toast.success(`${ok} paper${ok > 1 ? 's' : ''} ${linkedMode ? 'sent' : 'graded'}`);
     if (bad.length) toast.warn(`${bad.length} photo${bad.length > 1 ? 's' : ''} not read`, 'Keep the sheet flat and in view.', bad.slice(0, 3));
+  };
+  const copyUrl = () => {
+    if (!sync?.url) return;
+    navigator.clipboard?.writeText(sync.url).then(() => {
+      setCopied(true);
+      if (copyTimer.current !== null) clearTimeout(copyTimer.current);
+      copyTimer.current = window.setTimeout(() => setCopied(false), 1800);
+    }).catch(() => toast.warn('Could not copy link'));
   };
   const lastScore = last ? scorePaper(e, last.answers, last.overrides) : null;
   const keyed = Object.keys(e.key).length;
+  const showPairCard = !hidePair && !!sync && (!phone || showPhonePair || sync.state === 'connected' || sync.recent.length > 0);
+  const recentLive = sync ? sync.recent.map(p => papers.find(x => x.id === p.id)).filter((p): p is Paper => !!p).slice(0, 8) : [];
 
   return (
     <div className="g-panel">
       <div className="sc-bar">
         <div className="sc-art" aria-hidden><Ico n="scan" s={26} /></div>
         <div className="sc-text">
-          <h2>Scan papers</h2>
-          <p>One sheet at a time, 30 to 60 cm away.</p>
+          <h2>{linkedMode ? 'Scan to laptop' : 'Scan papers'}</h2>
+          <p>{linkedMode ? 'Each sheet sends straight to your laptop.' : 'One sheet at a time, 30 to 60 cm away.'}</p>
         </div>
         <div className="sc-acts">
           <button className="btn primary" onClick={() => { setLast(null); saved.current = ''; setOn(true); }}><Ico n="camera" s={19} />Open camera</button>
           <label className="btn" aria-busy={busyFiles > 0}>{!busyFiles && <Ico n="photos" s={19} />}{busyFiles ? `Reading ${busyFiles}…` : 'Add photos'}<input type="file" accept="image/*" multiple hidden onChange={ev => { if (ev.target.files) addPhotos(ev.target.files); ev.target.value = ''; }} /></label>
         </div>
       </div>
-      {(!keyed || papers.length > 0) && (
+      {(!keyed || (toResults && papers.length > 0)) && (
         <div className="sc-under">
-          {!keyed && <span className="sc-note"><Ico n="warn" s={16} />Set the key first to see scores.</span>}
-          {papers.length > 0 && <button className="link" onClick={toResults}>{papers.length} paper{papers.length > 1 ? 's' : ''} scanned</button>}
+          {!keyed && <span className="sc-note"><Ico n="warn" s={16} />{linkedMode ? 'No answer key set on the laptop yet.' : 'Set the key first to see scores.'}</span>}
+          {toResults && papers.length > 0 && <button className="link" onClick={toResults}>{papers.length} paper{papers.length > 1 ? 's' : ''} scanned</button>}
         </div>
+      )}
+
+      {!hidePair && sync && !showPairCard && (
+        <button type="button" className="btn ghost sm sc-pair-toggle" onClick={() => { setShowPhonePair(true); sync.start(); }}>
+          <Ico n="qr" s={17} />Link another phone
+        </button>
+      )}
+
+      {showPairCard && sync && (
+        <section className="sc-link" aria-label="Link a phone">
+          <div className="sc-qr" data-state={sync.state}>
+            {sync.state === 'waiting' && sync.url ? (
+              <QrCode value={sync.url} />
+            ) : sync.state === 'connected' ? (
+              <div className="sc-qr-ph"><Ico n="phone" s={30} /><span>Linked</span></div>
+            ) : sync.state === 'starting' ? (
+              <div className="sc-qr-ph"><Ico n="qr" s={28} /><span>Preparing…</span></div>
+            ) : (
+              <div className="sc-qr-ph"><Ico n={sync.state === 'error' ? 'warn' : 'qr'} s={28} /><span>{sync.state === 'error' ? 'Offline' : 'Paused'}</span></div>
+            )}
+          </div>
+          <div className="sc-link-body">
+            <span className="sc-status" data-state={sync.state === 'starting' ? 'waiting' : sync.state} aria-live="polite">
+              <i aria-hidden />
+              {sync.state === 'connected' ? `${sync.device} linked · live`
+                : sync.state === 'waiting' ? 'Waiting for phone'
+                : sync.state === 'starting' ? 'Creating link code…'
+                : sync.state === 'error' ? 'Could not connect'
+                : 'Not linked'}
+            </span>
+            <h3>{sync.state === 'connected' ? 'Scanning from your phone' : 'Scan with your phone'}</h3>
+            <p>
+              {sync.state === 'connected'
+                ? 'Keep scanning on your phone — every paper appears here and in Results right away. No account needed.'
+                : 'Point your phone’s camera at this QR code to pair directly with this laptop. Results sync here live without an account.'}
+            </p>
+            {sync.isLocalhost && sync.state !== 'connected' && (
+              <p className="sc-link-warn"><Ico n="warn" s={15} />Open Easecan on its deployed web link or your local network address — phones cannot open localhost.</p>
+            )}
+            {sync.state === 'error' && sync.error && (
+              <p className="sc-link-warn"><Ico n="warn" s={15} />{sync.error}</p>
+            )}
+            <div className="sc-link-acts">
+              {sync.state === 'waiting' && (
+                <>
+                  <button type="button" className="btn sm" onClick={copyUrl}><Ico n={copied ? 'check' : 'copy'} s={16} />{copied ? 'Copied' : 'Copy link'}</button>
+                  <button type="button" className="btn ghost sm" onClick={sync.refresh}><Ico n="refresh" s={16} />New code</button>
+                </>
+              )}
+              {sync.state === 'connected' && (
+                <>
+                  <button type="button" className="btn sm" onClick={sync.refresh}><Ico n="qr" s={16} />Switch phone</button>
+                  <button type="button" className="btn ghost sm" onClick={sync.stop}>Disconnect</button>
+                </>
+              )}
+              {(sync.state === 'idle' || sync.state === 'error') && (
+                <button type="button" className="btn sm" onClick={sync.state === 'error' ? sync.refresh : sync.start}>
+                  <Ico n={sync.state === 'error' ? 'refresh' : 'qr'} s={16} />{sync.state === 'error' ? 'Try again' : 'Show QR code'}
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {!hidePair && sync && recentLive.length > 0 && (
+        <section className="sc-recent" aria-label="Synced papers">
+          <div className="sc-recent-head">
+            <h3>Synced this session</h3>
+            <span>{recentLive.length}{sync.syncedCount > recentLive.length ? ` of ${sync.syncedCount}` : ''} paper{recentLive.length === 1 ? '' : 's'}</span>
+            {toResults && <button type="button" className="link" onClick={toResults}>Open results</button>}
+          </div>
+          <div className="r-list">
+            {recentLive.map(p => {
+              const s = scorePaper(e, p.answers, p.overrides);
+              const pass = !s.total || s.score >= passMark(e, s.total);
+              const pct = s.total ? Math.round((100 * s.score) / s.total) : 0;
+              return (
+                <button key={p.id} type="button" className="sc-rec-row" onClick={() => review?.(p.id)}>
+                  <div className="score-ring sm" data-pass={pass} style={{ '--p': pct } as React.CSSProperties}>{s.total ? s.score : <Ico n="check" s={16} />}</div>
+                  <div className="sc-rec-info">
+                    <b>{p.name || 'Scanned paper'}</b>
+                    <span>{clock(p.at)}{s.flags ? ` · ${s.flags} to check` : ''}</span>
+                  </div>
+                  <span className="sc-rec-score">{s.total ? `${s.score} / ${s.total}` : 'Saved'}</span>
+                  <Ico n="chevron" s={16} className="r-go" />
+                </button>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       {on && (
@@ -187,19 +332,19 @@ export default function ScanTab({ e, papers, setPapers, review, toResults }: { e
             <canvas ref={overlay} />
             {last && lastScore && (
               <div className="cam-result" key={last.id}>
-                <div className="score-ring" data-pass={!lastScore.total || lastScore.score >= Math.ceil(((e.passPct ?? 75) / 100) * lastScore.total - 1e-9)} style={{ '--p': lastScore.total ? Math.round(100 * lastScore.score / lastScore.total) : 0 } as React.CSSProperties}>{lastScore.total ? lastScore.score : <Ico n="check" s={22} />}</div>
+                <div className="score-ring" data-pass={!lastScore.total || lastScore.score >= passMark(e, lastScore.total)} style={{ '--p': lastScore.total ? Math.round(100 * lastScore.score / lastScore.total) : 0 } as React.CSSProperties}>{lastScore.total ? lastScore.score : <Ico n="check" s={22} />}</div>
                 <div className="stack" style={{ gap: 2, minWidth: 0 }}>
-                  <b style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{last.name || 'Paper saved'}</b>
-                  <span className="muted" style={{ fontSize: 12 }}>{lastScore.total ? `${lastScore.score} of ${lastScore.total}` : 'Saved'}{lastScore.flags ? ` · ${lastScore.flags} to check` : ''}</span>
+                  <b style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{last.name || (linkedMode ? 'Sent to laptop' : 'Paper saved')}</b>
+                  <span className="muted" style={{ fontSize: 12 }}>{lastScore.total ? `${lastScore.score} of ${lastScore.total}` : linkedMode ? 'Sent' : 'Saved'}{lastScore.flags ? ` · ${lastScore.flags} to check` : ''}</span>
                 </div>
-                <button className="btn sm" onClick={() => { setOn(false); review(last.id); }}>Review</button>
+                {review && <button className="btn sm" onClick={() => { setOn(false); review(last.id); }}>Review</button>}
               </div>
             )}
           </div>
           <div className="cam-bot">
-            <span style={{ fontSize: 12, opacity: .7 }}>{papers.length} scanned</span>
+            <span style={{ fontSize: 12, opacity: .7 }}>{papers.length} {linkedMode ? 'sent' : 'scanned'}</span>
             {partial && (
-              <button className="btn sm" onClick={() => { saved.current = sig(partial); beep(true); const p = save(partial, 'camera'); setLast(p); setPartial(null); pausedUntil.current = Date.now() + 900; setStatus({ state: 'done', text: 'Saved. Next paper' }); }}>
+              <button className="btn sm" onClick={() => { saved.current = sig(partial); beep(true); const p = save(partial, 'camera'); setLast(p); setPartial(null); pausedUntil.current = Date.now() + 900; setStatus({ state: 'done', text: linkedMode ? 'Sent. Next paper' : 'Saved. Next paper' }); }}>
                 Capture partial ({Math.round(partial.quality.readable * 100)}%)
               </button>
             )}

@@ -7,7 +7,8 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import Ico, { IcoName } from '@/components/icons';
 import { usePersistent } from '@/lib/store';
-import { Folder, GKEYS, GradeExam, HEAD_MAX, Paper, uid } from '@/lib/omr/store';
+import { Folder, GKEYS, GradeExam, HEAD_MAX, Paper, scorePaper, uid } from '@/lib/omr/store';
+import { useHostSync } from '@/lib/omr/sync';
 import { shortFile, toast } from '@/lib/toast';
 import KeyTab from '@/components/grade/KeyTab';
 import SheetTab from '@/components/grade/SheetTab';
@@ -42,23 +43,49 @@ function ExamPage() {
   const id = useSearchParams().get('id') || '';
   const [exams, setExams, ready] = usePersistent<GradeExam[]>(GKEYS.exams, []);
   const [folders, setFolders] = usePersistent<Folder[]>(GKEYS.folders, []);
-  const [papers, setPapers] = usePersistent<Paper[]>(GKEYS.papers(id), []);
+  const [papers, setPapers, papersReady] = usePersistent<Paper[]>(GKEYS.papers(id), []);
   const e = exams.find(x => x.id === id);
+  const eRef = useRef(e); eRef.current = e;
   const [tab, setTab] = useState<Tab | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   useEffect(() => setSlot(document.getElementById('nav-sections')), []);
   const set = useCallback((f: (e: GradeExam) => GradeExam) => setExams(list => list.map(x => (x.id === id ? f(x) : x))), [id, setExams]);
+  const onSyncedPaper = useCallback((incoming: Paper) => {
+    const curExam = eRef.current;
+    const overrides = incoming.overrides || {};
+    const scored = curExam ? scorePaper(curExam, incoming.answers, overrides) : { score: incoming.score, total: incoming.total, flags: incoming.flags };
+    const next: Paper = { ...incoming, overrides, ...scored };
+    let added = false;
+    setPapers(list => {
+      if (list.some(x => x.id === next.id)) return list;
+      added = true;
+      return [next, ...list];
+    });
+    if (added) {
+      toast(scored.total ? `Synced · ${scored.score} of ${scored.total}` : 'Paper synced', {
+        body: scored.flags ? `${scored.flags} to check` : 'Received from linked phone',
+        action: { label: 'Review', run: () => setViewing(next.id) },
+      });
+    }
+  }, [setPapers]);
+  const onSyncedRemove = useCallback((paperId: string) => {
+    setPapers(list => list.filter(x => x.id !== paperId));
+    setViewing(v => (v === paperId ? null : v));
+  }, [setPapers]);
+  const sync = useHostSync(e, papers.length, onSyncedPaper, onSyncedRemove);
   const keyed = e ? e.exam.questions.filter(q => q.kind !== 'open' && e.key[q.n]?.length).length : 0;
-  // open on the key while it is unfinished, otherwise on scanning; decided once, so finishing the key does not jump tabs
-  useEffect(() => { if (ready && e && !tab) setTab(keyed < e.exam.gradable ? 'key' : 'scan'); }, [ready, e, tab, keyed]);
+  // open on the key while unfinished, then on the answer sheet until papers have been scanned; decided once
+  useEffect(() => {
+    if (ready && papersReady && e && !tab) setTab(keyed < e.exam.gradable ? 'key' : papers.length > 0 ? 'scan' : 'sheet');
+  }, [ready, papersReady, e, tab, keyed, papers.length]);
   const cur: Tab = tab || 'key';
   const paper = useMemo(() => papers.find(p => p.id === viewing) || null, [papers, viewing]);
   const counts = useMemo(() => { const c: Record<string, number> = {}; exams.forEach(x => { const f = inFolder(folders, x.folder); c[f] = (c[f] || 0) + 1; }); return c; }, [exams, folders]);
-  const go = (t: Tab) => { setTab(t); if (window.scrollY > 0) window.scrollTo({ top: 0 }); };
+  const go = useCallback((t: Tab) => { setTab(t); if (window.scrollY > 0) window.scrollTo({ top: 0 }); }, []);
 
-  if (!ready) return null;
+  if (!ready || !papersReady) return null;
   if (!e) return (
     <div className="wrap g-page" style={{ textAlign: 'center' }}>
       <p className="muted">This exam is not on this device.</p>
@@ -87,14 +114,19 @@ function ExamPage() {
             <span>{papers.length} paper{papers.length === 1 ? '' : 's'}</span>
             {left > 0 && cur !== 'key' && <button className="g-due" onClick={() => go('key')}>{left} not keyed</button>}
           </span>
+          {sync.state === 'connected' && (
+            <button type="button" className="g-live" onClick={() => go('scan')} title="Manage linked phone">
+              <i aria-hidden />{sync.device} linked · live
+            </button>
+          )}
         </div>
       </header>
       {e.exam.warnings.length > 0 && cur === 'key' && <p className="g-warn">{e.exam.warnings.join(' ')}</p>}
 
       <div key={cur} className="g-section">
-        {cur === 'key' && <KeyTab e={e} set={set} />}
+        {cur === 'key' && <KeyTab e={e} set={set} onDone={() => go('sheet')} />}
         {cur === 'sheet' && <SheetTab e={e} set={set} />}
-        {cur === 'scan' && <ScanTab e={e} papers={papers} setPapers={setPapers} review={pid => { setViewing(pid); }} toResults={() => go('results')} />}
+        {cur === 'scan' && <ScanTab e={e} papers={papers} setPapers={setPapers} review={pid => { setViewing(pid); }} toResults={() => go('results')} sync={sync} />}
         {cur === 'results' && <ResultsTab e={e} set={set} papers={papers} open={setViewing} />}
       </div>
       <PaperView e={e} p={paper} onClose={() => setViewing(null)}
