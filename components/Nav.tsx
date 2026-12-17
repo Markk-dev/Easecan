@@ -17,17 +17,26 @@ export function LogoMark({ size = 26, className }: { size?: number; className?: 
   );
 }
 
-/** Brand: the mark and the wordmark in the display serif. */
+/** Brand: the name set in the display serif, with a teacher's tick in clay tucked after it. The tile above (LogoMark)
+    stays for the app icon and the browser tab. */
 export function Logo({ h = 24 }: { h?: number }) {
   return (
-    <span className="brand-in" style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
-      <LogoMark className="brand-mark" size={h + 2} />
-      <span className="brand-name" style={{ fontSize: Math.max(16, Math.round(h * 0.74)) }}>Easecan</span>
+    <span className="brand-word" style={{ fontSize: Math.max(17, Math.round(h * 0.88)) }}>
+      Easecan
+      <svg className="brand-tick" viewBox="0 0 16 14" aria-hidden focusable="false"><path d="M1.9 7.9c1.4 1 2.6 2.2 3.5 3.6 2.4-4 5.3-7.2 8.9-9.8" /></svg>
     </span>
   );
 }
 
-/** The landing page's header: two page links and the main action. It turns solid once the page scrolls. */
+/** A pen stroke under a nav link: it draws itself in on hover and stays under the page you are on. Three strokes, so
+    neighbouring links don't look stamped. */
+const INK = ['M2 6.6C18 4.7 35 4.2 52 5c16 .8 31 .4 46-1.7', 'M3 5.3c15 1 31 1.7 47 1 17-.8 32-2.3 48-.7', 'M2 5c17-1.5 33-1 49 .6 15 1.4 31 1.2 47-1.3'];
+export function Ink({ i = 0 }: { i?: number }) {
+  return <svg className="ink-ul" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden focusable="false"><path d={INK[i % 3]} pathLength={1} /></svg>;
+}
+
+/** The landing page's header: the name on the left, the page's three parts in the middle, the main action on the
+    right. It turns solid once the page scrolls. */
 function LandingNav() {
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
@@ -41,11 +50,11 @@ function LandingNav() {
       <div className="wrap lp-nav-in">
         <Link href="/" className="brand" aria-label="Easecan home"><Logo h={26} /></Link>
         <nav className="lp-links" aria-label="Page">
-          <a href="/#how" className="lp-nl">How it works</a>
-          <a href="/#pricing" className="lp-nl">Pricing</a>
-          <a href="/#faq" className="lp-nl">Questions</a>
-          <Link href="/grade/" className="lb clay sm">Grade a test</Link>
+          <a href="/#how" className="lp-nl">How it works<Ink i={0} /></a>
+          <a href="/#pricing" className="lp-nl">Pricing<Ink i={1} /></a>
+          <a href="/#faq" className="lp-nl">Questions<Ink i={2} /></a>
         </nav>
+        <div className="lp-nav-end"><Link href="/grade/" className="lb clay sm">Grade a test</Link></div>
       </div>
     </header>
   );
@@ -70,7 +79,7 @@ export default function Nav() {
           <div className="nav-left">
             <Link href="/" className="brand" aria-label="Easecan home"><Logo h={24} /></Link>
             <div className="nav-links">
-              {APP_LINKS.map(l => <Link key={l.href} href={l.href} className="nav-link" aria-current={l.on(cur) ? 'page' : undefined}>{l.label}</Link>)}
+              {APP_LINKS.map((l, i) => <Link key={l.href} href={l.href} className="nav-link" aria-current={l.on(cur) ? 'page' : undefined}><span>{l.label}<Ink i={i + 1} /></span></Link>)}
             </div>
           </div>
           <div id="nav-sections" className="nav-sections" />

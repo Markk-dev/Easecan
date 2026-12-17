@@ -24,11 +24,29 @@ export interface Paper {
 export const GKEYS = { exams: 'grade:exams', folders: 'grade:folders', papers: (id: string) => `grade:papers:${id}` };
 
 export const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
+
+/** The sheet's two printed lines are kept short, so they print whole even on a quarter sheet: the header (the exam's
+    title) at most HEAD_MAX characters, the subheader at most SUB_MAX. */
+export const HEAD_MAX = 20, SUB_MAX = 25;
+const SHORT: [RegExp, string][] = [[/\bexamination\b/gi, 'Exam'], [/\bpreliminary\b/gi, 'Prelim'], [/\bsemester\b/gi, 'Sem'], [/\bsection\b/gi, 'Sec.'], [/\bquarter\b/gi, 'Q.'], [/\bgrade\s+(\d+)/gi, 'G$1']];
+/** a line cut to `max` characters the way a person would shorten it: common words abbreviated, then whole parts
+    ("A · B · C") dropped from the end, then whole words; a hard cut only as a last resort */
+export function fitLine(s: string, max: number): string {
+  let t = s.replace(/\s+/g, ' ').trim(); if (t.length <= max) return t;
+  for (const [re, to] of SHORT) t = t.replace(re, (m, d) => { const w = to.replace('$1', d ?? ''); return m === m.toUpperCase() ? w.toUpperCase() : m[0] === m[0].toUpperCase() ? w : w.toLowerCase(); });
+  if (t.length <= max) return t;
+  const parts = t.split(/\s+[·|–—-]\s+|:\s+/); let keep = '';
+  for (const p of parts) { const next = keep ? `${keep} · ${p}` : p; if (next.length > max) break; keep = next; }
+  if (keep) return keep;
+  const cut = t.slice(0, max + 1).lastIndexOf(' ');
+  return (cut > max * 0.5 ? t.slice(0, cut) : t.slice(0, max)).replace(/[\s·,:;–—-]+$/, '');
+}
+
 export function newExam(exam: Exam, fileName?: string, folder?: string): GradeExam {
   const key: Record<number, string[]> = {}; exam.questions.forEach(q => { if (q.key.length) key[q.n] = q.key; });
   const id = uid();
   const e: GradeExam = {
-    id, created: Date.now(), updated: Date.now(), title: exam.title, subtitle: [exam.course, exam.term].filter(Boolean).join(' · '), fileName,
+    id, created: Date.now(), updated: Date.now(), title: fitLine(exam.title, HEAD_MAX), subtitle: fitLine([exam.course, exam.term].filter(Boolean).join(' · '), SUB_MAX), fileName,
     exam, key, paper: 'q-folio', idDigits: 0, code: 'EX-' + id.slice(0, 4).toUpperCase(), roster: '', folder, passPct: 75,
   };
   // the smallest cut of long bond paper whose bubbles are a comfortable size, else the smallest one that still reads

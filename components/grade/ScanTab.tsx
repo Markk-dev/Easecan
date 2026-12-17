@@ -155,17 +155,23 @@ export default function ScanTab({ e, papers, setPapers, review, toResults }: { e
 
   return (
     <div className="g-panel">
-      <div className="sc-hero">
-        <div className="sc-art" aria-hidden><Ico n="scan" s={44} /></div>
-        <h2>Scan papers</h2>
-        <p>One sheet at a time, 30 to 60 cm away. It saves on its own.</p>
-        <div className="sc-acts">
-          <button className="btn primary lg" onClick={() => { setLast(null); saved.current = ''; setOn(true); }}><Ico n="camera" s={20} />Open camera</button>
-          <label className="btn lg" aria-busy={busyFiles > 0}>{!busyFiles && <Ico n="photos" s={20} />}{busyFiles ? `Reading ${busyFiles}…` : 'Add photos'}<input type="file" accept="image/*" multiple hidden onChange={ev => { if (ev.target.files) addPhotos(ev.target.files); ev.target.value = ''; }} /></label>
+      <div className="sc-bar">
+        <div className="sc-art" aria-hidden><Ico n="scan" s={26} /></div>
+        <div className="sc-text">
+          <h2>Scan papers</h2>
+          <p>One sheet at a time, 30 to 60 cm away.</p>
         </div>
-        {!keyed && <p className="sc-note"><Ico n="warn" s={16} />Set the key first to see scores.</p>}
-        {papers.length > 0 && <button className="link sc-count" onClick={toResults}>{papers.length} paper{papers.length > 1 ? 's' : ''} scanned</button>}
+        <div className="sc-acts">
+          <button className="btn primary" onClick={() => { setLast(null); saved.current = ''; setOn(true); }}><Ico n="camera" s={19} />Open camera</button>
+          <label className="btn" aria-busy={busyFiles > 0}>{!busyFiles && <Ico n="photos" s={19} />}{busyFiles ? `Reading ${busyFiles}…` : 'Add photos'}<input type="file" accept="image/*" multiple hidden onChange={ev => { if (ev.target.files) addPhotos(ev.target.files); ev.target.value = ''; }} /></label>
+        </div>
       </div>
+      {(!keyed || papers.length > 0) && (
+        <div className="sc-under">
+          {!keyed && <span className="sc-note"><Ico n="warn" s={16} />Set the key first to see scores.</span>}
+          {papers.length > 0 && <button className="link" onClick={toResults}>{papers.length} paper{papers.length > 1 ? 's' : ''} scanned</button>}
+        </div>
+      )}
 
       {on && (
         <div className="cam" role="dialog" aria-label="Scanner">

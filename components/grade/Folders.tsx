@@ -35,16 +35,29 @@ export function FolderRows({ folders, counts, value, onPick, all, loose = true }
   );
 }
 
-/** "New folder": a quiet button that turns into a name field */
+/** "New folder": a quiet row that becomes a name field in the same place. Enter adds the folder, Esc or a click away
+    with nothing typed puts the row back; the school year is one tap away, the most common name. */
 export function NewFolder({ onAdd, open: start = false }: { onAdd: (name: string) => void; open?: boolean }) {
   const [open, setOpen] = useState(start);
   const [name, setName] = useState('');
+  const close = () => { setName(''); setOpen(start); };
+  const add = (n: string) => { n = n.trim(); if (!n) return; onAdd(n); close(); };
   if (!open) return <button type="button" className="f-add" onClick={() => setOpen(true)}><Ico n="plus" s={18} />New folder</button>;
+  const sy = `S.Y. ${schoolYear()}`;
   return (
-    <form className="f-new" onSubmit={ev => { ev.preventDefault(); const n = name.trim(); if (n) { onAdd(n); setName(''); setOpen(start); } }}>
-      <input className="input" autoFocus value={name} onChange={ev => setName(ev.target.value)} onKeyDown={ev => { if (ev.key === 'Escape') { setName(''); setOpen(start); } }}
-        placeholder={`S.Y. ${schoolYear()}`} maxLength={60} aria-label="New folder name" />
-      <button className="btn sm" type="submit" disabled={!name.trim()}>Add</button>
+    <form className="f-new" onSubmit={ev => { ev.preventDefault(); add(name); }}
+      onBlur={ev => { if (!name.trim() && !ev.currentTarget.contains(ev.relatedTarget as Node | null)) close(); }}>
+      <div className="f-new-row">
+        <Ico n="folder" s={18} />
+        <input autoFocus value={name} onChange={ev => setName(ev.target.value)} onKeyDown={ev => { if (ev.key === 'Escape') { ev.stopPropagation(); close(); } }}
+          placeholder="Folder name" maxLength={60} aria-label="New folder name" />
+        <span className="f-new-acts">
+          {name.trim()
+            ? <button className="btn ghost icon sm" type="submit" aria-label="Add folder"><Ico n="check" s={17} /></button>
+            : <button className="btn ghost icon sm" type="button" onClick={close} aria-label="Cancel"><Ico n="x" s={16} /></button>}
+        </span>
+      </div>
+      {!name.trim() && <p className="f-new-hint">Like <button type="button" onClick={() => add(sy)}>{sy}</button></p>}
     </form>
   );
 }

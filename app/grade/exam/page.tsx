@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import Ico, { IcoName } from '@/components/icons';
 import { usePersistent } from '@/lib/store';
-import { Folder, GKEYS, GradeExam, Paper, uid } from '@/lib/omr/store';
+import { Folder, GKEYS, GradeExam, HEAD_MAX, Paper, uid } from '@/lib/omr/store';
 import { shortFile, toast } from '@/lib/toast';
 import KeyTab from '@/components/grade/KeyTab';
 import SheetTab from '@/components/grade/SheetTab';
@@ -32,7 +32,7 @@ function TitleField({ value, onChange }: { value: string; onChange: (v: string) 
     return () => window.removeEventListener('resize', fit);
   }, [value]);
   return (
-    <textarea ref={ref} className="g-title" rows={1} value={value} aria-label="Exam title" spellCheck={false}
+    <textarea ref={ref} className="g-title" rows={1} value={value} aria-label="Exam title" spellCheck={false} maxLength={Math.max(HEAD_MAX, value.length)}
       onChange={ev => onChange(ev.target.value.replace(/\s*\n\s*/g, ' '))}
       onKeyDown={ev => { if (ev.key === 'Enter') { ev.preventDefault(); ev.currentTarget.blur(); } }} />
   );

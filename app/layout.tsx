@@ -20,7 +20,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" data-type="software" suppressHydrationWarning>
       <head>
-        {/* marks that scripts run, so the landing page hides its entrance only then; without scripts it shows at rest */}
         <script dangerouslySetInnerHTML={{ __html: "document.documentElement.classList.add('js')" }} />
       </head>
       <body>

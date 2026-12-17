@@ -135,15 +135,17 @@ export default function GradeHome() {
               const f = inFolder(folders, e.folder);
               return (
                 <article key={e.id} className="g-card" style={{ animationDelay: `${i * 40}ms` }}>
-                  <h3><Link href={`/grade/exam/?id=${e.id}`}>{e.title}</Link></h3>
+                  <div className="g-card-head">
+                    <h3><Link href={`/grade/exam/?id=${e.id}`}>{e.title}</Link></h3>
+                    <div className="g-card-acts">
+                      <button className="btn ghost icon sm" aria-label={`Move ${e.title} to a folder`} title="Move to a folder" onClick={() => setMoving(e)}><Ico n="folder" s={17} /></button>
+                      <button className="btn ghost icon sm" aria-label={`Remove ${e.title}`} title="Remove" onClick={() => remove(e)}><Ico n="trash" s={17} /></button>
+                    </div>
+                  </div>
                   {e.subtitle && <p className="g-card-sub">{e.subtitle}</p>}
                   <div className="g-card-foot">
                     <span>{e.exam.gradable} items{left > 0 && <> · <b className="g-due">{left} not keyed</b></>}</span>
                     <span>{cur === ALL && f ? `${folderName(folders, f)} · ` : ''}{day(e.updated)}</span>
-                  </div>
-                  <div className="g-card-acts">
-                    <button className="btn ghost icon sm" aria-label={`Move ${e.title} to a folder`} title="Move to a folder" onClick={() => setMoving(e)}><Ico n="folder" s={17} /></button>
-                    <button className="btn ghost icon sm" aria-label={`Remove ${e.title}`} title="Remove" onClick={() => remove(e)}><Ico n="trash" s={17} /></button>
                   </div>
                 </article>
               );

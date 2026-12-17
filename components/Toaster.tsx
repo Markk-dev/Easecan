@@ -29,14 +29,14 @@ function Toast({ t, index, count }: { t: ToastItem; index: number; count: number
       onPointerMove={e => { if (start.current != null) setDrag(Math.max(-20, e.clientX - start.current)); }}
       onPointerUp={() => { const d = drag; start.current = null; if (d > 80) dismiss(t.id); else setDrag(0); }}
     >
-      <span className="t-ico"><Ico n={ICON[t.kind]} s={20} /></span>
-      <div className="t-text">
-        <div className="t-title" title={t.title}>{t.title}</div>
-        {t.body && <div className="t-body" title={t.body}>{t.body}</div>}
-        {list.length > 0 && <div className="t-body t-list">{list.join(' · ')}{(t.list?.length || 0) > 2 ? ` +${t.list!.length - 2}` : ''}</div>}
-      </div>
+      <span className="t-ico"><Ico n={ICON[t.kind]} s={18} /></span>
+      <p className="t-text" title={[t.title, t.body].filter(Boolean).join('. ')}>
+        <b>{t.title}</b>
+        {t.body && <span>{t.body}</span>}
+        {list.length > 0 && <span>{list.join(' · ')}{(t.list?.length || 0) > 2 ? ` +${t.list!.length - 2}` : ''}</span>}
+      </p>
       {t.action && <button type="button" className="t-act" onClick={() => { t.action!.run(); dismiss(t.id); }}>{t.action.label}</button>}
-      <button type="button" className="t-x" onClick={() => dismiss(t.id)} aria-label="Dismiss"><Ico n="x" s={16} /></button>
+      <button type="button" className="t-x" onClick={() => dismiss(t.id)} aria-label="Dismiss"><Ico n="x" s={15} /></button>
     </div>
   );
 }
