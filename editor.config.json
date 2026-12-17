@@ -1,0 +1,18 @@
+{
+  "$schema": "./node_modules/@animatorkit/editor/editor.config.schema.json",
+  "scan": {
+    "roots": [
+      "components/landing",
+      "app/page.tsx"
+    ],
+    "exclude": [
+      "out",
+      ".next",
+      "node_modules"
+    ]
+  },
+  "allowedOrigins": [
+    "http://localhost:3000",
+    "http://localhost:3123"
+  ]
+}

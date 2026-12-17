@@ -1,0 +1,17 @@
+node_modules
+.next
+out
+*.tsbuildinfo
+next-env.d.ts
+.env*
+samples/
+
+# local tooling: design skill copies, its check state and Chrome profile
+.agents/
+.claude/skills/
+.claude/settings.local.json
+.taste-skill/
+shots/
+
+# Roobert is a licensed typeface and the app does not use it
+public/fonts/
