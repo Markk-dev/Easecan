@@ -190,5 +190,4 @@ textarea.input { padding: 8px 10px; height: auto; min-height: 76px; line-height:
 @media (max-width: 720px) {
   h1 { font-size: 26px; }
   .nav-in { gap: 6px; }
-  .nav-link span { display: none; }
 }

@@ -1,6 +1,7 @@
 'use client';
 /* Answer key: click a choice (or type its letter on a focused row: the row moves on by itself). Keys found in the Word
-   file are filled in and show where they came from. Ctrl/⌘-click accepts a second answer. */
+   file are filled in and show where they came from. Ctrl/⌘-click, or holding a letter on a touch screen, accepts a second
+   answer. */
 import { useMemo, useRef, useState } from 'react';
 import { ClipboardText, Eraser } from '@phosphor-icons/react';
 import Icon from '@/components/Icon';
@@ -21,6 +22,20 @@ export default function KeyTab({ e, set }: { e: GradeExam; set: (f: (e: GradeExa
     const cur = e.key[n] || [];
     setKey(n, cur.includes(l) ? cur.filter(x => x !== l) : add ? [...cur, l].sort() : [l]);
   };
+  // a long press on a touch screen adds a second right answer, as Ctrl-click does with a mouse
+  const hold = useRef<{ t: number; fired: boolean } | null>(null);
+  const endHold = () => { if (hold.current && !hold.current.fired) { clearTimeout(hold.current.t); hold.current = null; } };
+  const press = (n: number, l: string) => ({
+    onPointerDown: (ev: React.PointerEvent) => {
+      if (ev.pointerType === 'mouse') return;
+      const h = { t: 0, fired: false };
+      h.t = window.setTimeout(() => { h.fired = true; toggle(n, l, true); navigator.vibrate?.(15); }, 450);
+      hold.current = h;
+    },
+    onPointerUp: endHold, onPointerCancel: endHold, onPointerLeave: endHold,
+    onContextMenu: (ev: React.MouseEvent) => { if (hold.current) ev.preventDefault(); },
+    onClick: (ev: React.MouseEvent) => { if (hold.current?.fired) { hold.current = null; return; } toggle(n, l, ev.ctrlKey || ev.metaKey); },
+  });
   const sheetNo = useMemo(() => { const m = new Map<number, number>(); gradable.forEach((q, i) => m.set(q.n, i + 1)); return m; }, [gradable]);
   const applyPaste = () => {
     // "1 B 2 C …", "1.b, 2.c", or just "BCADA…" in order
@@ -44,12 +59,15 @@ export default function KeyTab({ e, set }: { e: GradeExam; set: (f: (e: GradeExa
   let idx = -1;
   return (
     <div className="g-panel">
-      <div className="row between" style={{ marginBottom: 8 }}>
+      <div className="row between k-bar" style={{ marginBottom: 8 }}>
         <div className="row" style={{ gap: 10 }}>
           <span className={`badge ${keyed === gradable.length ? 'teal' : 'yellow'}`}>{keyed} of {gradable.length} keyed</span>
-          <span className="muted" style={{ fontSize: 12 }}>Tip: click a row and type its letter. Ctrl-click for two right answers.</span>
+          <span className="muted" style={{ fontSize: 12 }}>
+            <span className="on-fine">Tip: click a row and type its letter. Ctrl-click for two right answers.</span>
+            <span className="on-touch">Tap the right letter. Hold a letter to add a second right answer.</span>
+          </span>
         </div>
-        <div className="row">
+        <div className="row k-tools">
           <div className="seg"><button aria-pressed={only === 'all'} onClick={() => setOnly('all')}>All</button><button aria-pressed={only === 'missing'} onClick={() => setOnly('missing')}>Not keyed</button></div>
           <button ref={pasteBtn} className="btn sm" onClick={() => setPasteOpen(o => !o)} aria-expanded={pasteOpen}><Icon i={ClipboardText} s={14} />Paste key</button>
           <Popover open={pasteOpen} anchor={pasteBtn} onClose={() => setPasteOpen(false)} align="right" width={300} style={{ padding: 10 }}>
@@ -76,7 +94,7 @@ export default function KeyTab({ e, set }: { e: GradeExam; set: (f: (e: GradeExa
                   <span className="k-q" title={q.text}>{q.text || <span className="faint">Question {q.n}</span>}</span>
                   {open ? <span className="badge grey">Not on sheet</span> : (
                     <div className="k-opts" role="group" aria-label={`Answer for ${sheetNo.get(q.n)}`}>
-                      {q.choices.map(c => <button key={c.l} className="k-opt" aria-pressed={k.includes(c.l)} title={c.text} tabIndex={-1} onClick={ev => toggle(q.n, c.l, ev.ctrlKey || ev.metaKey)}>{c.l}</button>)}
+                      {q.choices.map(c => <button key={c.l} className="k-opt" aria-pressed={k.includes(c.l)} title={c.text} tabIndex={-1} {...press(q.n, c.l)}>{c.l}</button>)}
                     </div>
                   )}
                   <span className="k-src">{q.keySrc && k.join() === q.key.join() && <span className="badge cobalt">{q.keySrc}</span>}</span>

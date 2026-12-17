@@ -14,7 +14,7 @@ import { apply, Gray, H, homography, median, Pt, quantile, sample, scaleAt } fro
 import { MARKER_CODES, PaperId, PAPERS, sheetLayout, SheetLayout } from './sheet';
 
 export type { Gray } from './geom';
-export type Status = 'ok' | 'blank' | 'multi' | 'faint' | 'erased' | 'unreadable';
+export type Status = 'ok' | 'blank' | 'multi' | 'faint' | 'erased' | 'stray' | 'unreadable';
 export interface Found { id: number; corners: Pt[]; size: number; dist: number; dark: number; light: number }
 export interface Answer { q: number; marked: string[]; status: Status; fills: number[]; conf: number }
 export interface ScanResult {
@@ -284,21 +284,22 @@ function resolveLayout(L: SheetLayout, found: Found[]): { layout: SheetLayout; f
 
 /* ---------- 4–5. row locking, curved-paper tracking & bubble reading ---------- */
 interface RowGeo { pts: Pt[]; rPx: number; pitchPx: number }
+// unit circles, computed once: the reader samples rings millions of times per frame
+const circle = (n: number, phase = 0) => Array.from({ length: n }, (_, i) => { const a = ((i + phase) / n) * Math.PI * 2; return [Math.cos(a), Math.sin(a)] as Pt; });
+const RINGS: Record<number, Pt[]> = { 10: circle(10), 12: circle(12) };
 function ringMean(g: Gray, c: Pt, r: number, n = 12) {
-  let s = 0, k = 0;
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2;
-    const v = sample(g, c[0] + Math.cos(a) * r, c[1] + Math.sin(a) * r);
+  const u = RINGS[n] || (RINGS[n] = circle(n)); let s = 0, k = 0;
+  for (let i = 0; i < u.length; i++) {
+    const v = sample(g, c[0] + u[i][0] * r, c[1] + u[i][1] * r);
     if (!Number.isNaN(v)) { s += v; k++; }
   }
   return k ? s / k : NaN;
 }
-const DIAG4 = [45, 135, 225, 315].map(a => a * Math.PI / 180);
+const DIAG4 = [45, 135, 225, 315].map(a => [Math.cos(a * Math.PI / 180), Math.sin(a * Math.PI / 180)] as Pt);
 function diagOuter(g: Gray, c: Pt, r: number) {
   const q: number[] = [];
   for (let i = 0; i < 4; i++) {
-    const a = DIAG4[i];
-    const v = sample(g, c[0] + Math.cos(a) * r, c[1] + Math.sin(a) * r);
+    const v = sample(g, c[0] + DIAG4[i][0] * r, c[1] + DIAG4[i][1] * r);
     if (!Number.isNaN(v)) q.push(v);
   }
   if (q.length < 3) return ringMean(g, c, r, 12);
@@ -318,25 +319,78 @@ function edgeScore(g: Gray, pts: Pt[], r: number, dx: number, dy: number) {
   return s / pts.length;
 }
 function lockRow(g: Gray, geo: RowGeo, range: number, cx = 0, cy = 0) {
-  const step = Math.max(0.5, geo.pitchPx * 0.06); let best = { s: -Infinity, dx: cx, dy: cy };
-  for (let dy = cy - range; dy <= cy + range + 1e-9; dy += step) for (let dx = cx - range; dx <= cx + range + 1e-9; dx += step) {
-    const s = edgeScore(g, geo.pts, geo.rPx, dx, dy); if (s > best.s) best = { s, dx, dy };
-  }
-  const f = step / 2;
-  for (let dy = best.dy - step; dy <= best.dy + step + 1e-9; dy += f) for (let dx = best.dx - step; dx <= best.dx + step + 1e-9; dx += f) {
-    const s = edgeScore(g, geo.pts, geo.rPx, dx, dy); if (s > best.s) best = { s, dx, dy };
-  }
+  // coarse grid, then two finer grids around the best spot: same final step as one dense grid, a third of the work
+  const fine = Math.max(0.5, geo.pitchPx * 0.06); let best = { s: -Infinity, dx: cx, dy: cy };
+  const grid = (x0: number, y0: number, R: number, st: number) => {
+    for (let dy = y0 - R; dy <= y0 + R + 1e-9; dy += st) for (let dx = x0 - R; dx <= x0 + R + 1e-9; dx += st) {
+      const s = edgeScore(g, geo.pts, geo.rPx, dx, dy); if (s > best.s) best = { s, dx, dy };
+    }
+  };
+  grid(cx, cy, range, fine * 1.5);
+  grid(best.dx, best.dy, fine * 1.5, fine * 0.75);
+  grid(best.dx, best.dy, fine * 0.75, fine * 0.375);
   return best;
 }
-/** Area-balanced disk interior sampling (25 points inside 0..0.62*r, sensitive to light marks and clear of outline). */
-function fillOf(g: Gray, c: Pt, r: number) {
-  let s = 0, n = 0;
-  const add = (x: number, y: number) => { const v = sample(g, x, y); if (!Number.isNaN(v)) { s += v; n++; } };
-  add(c[0], c[1]);
-  for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; add(c[0] + Math.cos(a) * r * 0.28, c[1] + Math.sin(a) * r * 0.28); }
-  for (let i = 0; i < 12; i++) { const a = ((i + 0.5) / 12) * Math.PI * 2; add(c[0] + Math.cos(a) * r * 0.56, c[1] + Math.sin(a) * r * 0.56); }
-  for (let i = 0; i < 6; i++) { const a = ((i + 0.25) / 6) * Math.PI * 2; add(c[0] + Math.cos(a) * r * 0.42, c[1] + Math.sin(a) * r * 0.42); }
-  return n ? s / n : NaN;
+/** Let a row turn or stretch a little to sit on its printed circles. Each bubble finds its best spot within a third of
+    its radius; a straight-line fit along the row smooths those spots, so the row bends as a whole (a curled page, a
+    slightly wrong tilt at one end) but one bubble never wanders onto a stray mark by itself. Returns per-bubble offsets. */
+function alongRow(g: Gray, pts: Pt[], r: number): Pt[] {
+  const zero = pts.map((): Pt => [0, 0]);
+  if (pts.length < 3 || r < 1.5) return zero;
+  const R = r * 0.34, st = Math.max(0.35, r * 0.085);
+  const best = pts.map(p => {
+    let b = { s: edgeScore(g, [p], r, 0, 0), dx: 0, dy: 0 };
+    const grid = (x0: number, y0: number, RR: number, ss: number) => {
+      for (let dy = y0 - RR; dy <= y0 + RR + 1e-9; dy += ss) for (let dx = x0 - RR; dx <= x0 + RR + 1e-9; dx += ss) {
+        if (Math.abs(dx) > R + 1e-9 || Math.abs(dy) > R + 1e-9) continue;
+        const s = edgeScore(g, [p], r, dx, dy); if (s > b.s) b = { s, dx, dy };
+      }
+    };
+    grid(0, 0, R, st * 2); grid(b.dx, b.dy, st * 2, st);
+    return b;
+  });
+  if (best.some(b => Number.isNaN(b.s))) return zero;
+  const fit = (use: boolean[]) => {
+    let W = 0, tm = 0, xm = 0, ym = 0;
+    best.forEach((b, i) => { if (!use[i]) return; const w = Math.max(0.02, b.s); W += w; tm += w * i; xm += w * b.dx; ym += w * b.dy; });
+    tm /= W; xm /= W; ym /= W; let stt = 0, stx = 0, sty = 0;
+    best.forEach((b, i) => { if (!use[i]) return; const w = Math.max(0.02, b.s); stt += w * (i - tm) ** 2; stx += w * (i - tm) * (b.dx - xm); sty += w * (i - tm) * (b.dy - ym); });
+    const bx = stt ? stx / stt : 0, by = stt ? sty / stt : 0;
+    return best.map((_, i): Pt => [xm + bx * (i - tm), ym + by * (i - tm)]);
+  };
+  let use = best.map(() => true); let line = fit(use);
+  use = best.map((b, i) => Math.abs(b.dx - line[i][0]) < r * 0.18 && Math.abs(b.dy - line[i][1]) < r * 0.18);
+  if (use.filter(Boolean).length >= 3) line = fit(use);
+  line = line.map(([x, y]): Pt => [Math.max(-R, Math.min(R, x)), Math.max(-R, Math.min(R, y))]);
+  const sum = (o: Pt[]) => pts.reduce((a, p, i) => a + edgeScore(g, [p], r, o[i][0], o[i][1]), 0);
+  return sum(line) > sum(zero) + 0.01 * pts.length ? line : zero;
+}
+
+/** Disk interior sampling: 25 points inside 0..0.56 r, clear of the printed outline. Returns the raw grey of each point;
+    the caller turns them into how dark the bubble is (mean) and how much of it is dark (cover). */
+const RING_IN: [number, number][] = [[0, 0],
+  ...Array.from({ length: 6 }, (_, i) => [0.28, (i / 6) * Math.PI * 2] as [number, number]),
+  ...Array.from({ length: 6 }, (_, i) => [0.42, ((i + 0.25) / 6) * Math.PI * 2] as [number, number]),
+  ...Array.from({ length: 12 }, (_, i) => [0.56, ((i + 0.5) / 12) * Math.PI * 2] as [number, number])];
+function diskSamples(g: Gray, c: Pt, r: number) {
+  return RING_IN.map(([d, a]) => sample(g, c[0] + Math.cos(a) * r * d, c[1] + Math.sin(a) * r * d));
+}
+/** A real fill darkens the whole circle; a line, cross, slash or dot darkens a strip of it. cover is the share of the
+    interior that is at least half as dark as the darkest part of the mark (1 for an even fill, light or dark); gaps is
+    how many separate light gaps the outer sampling ring has (0 for a fill, 1 where a fill missed a side, 2 for a line
+    or slash, 4 for a cross). */
+function markOf(raw: number[], paper: number, den: number) {
+  const vals = raw.filter(v => !Number.isNaN(v));
+  if (!vals.length) return { fill: NaN, cover: 0, gaps: 0 };
+  const f = vals.map(v => (paper - v) / den);
+  const fill = Math.max(0, Math.min(1.2, f.reduce((a, b) => a + b, 0) / f.length));
+  const top = quantile(f, 0.9); if (!(top > 0.12)) return { fill, cover: 0, gaps: 0 };
+  const cover = f.filter(v => v >= top * 0.5).length / f.length;
+  const ring = raw.slice(13).map(v => Number.isNaN(v) ? NaN : (paper - v) / den);
+  const light = ring.map(v => !(v >= top * 0.5));
+  let gaps = 0; for (let i = 0; i < light.length; i++) if (light[i] && !light[(i + light.length - 1) % light.length]) gaps++;
+  if (gaps === 0 && light.every(Boolean)) gaps = 1;
+  return { fill, cover, gaps };
 }
 
 export function scanSheet(input: Gray, inputLayout: SheetLayout, opt: { found?: Found[]; debug?: Record<string, unknown>[] } = {}): ScanResult {
@@ -436,19 +490,19 @@ export function scanSheet(input: Gray, inputLayout: SheetLayout, opt: { found?: 
   const paperAt = (x: number, y: number) => { let s = 0, w = 0; mLight.forEach(m => { const d2 = (m.x - x) ** 2 + (m.y - y) ** 2 + 25; s += m.v / d2; w += 1 / d2; }); return s / w; };
   const DIAG = [45, 135, 225, 315].flatMap(a => [a - 10, a, a + 10]).map(a => a * Math.PI / 180);
 
-  type Raw = { key: string; fills: number[]; pts: Pt[]; rPx: number; ok: boolean; offPaper: boolean; edges: number[]; rowEdge: number };
+  type Raw = { key: string; fills: number[]; covers: number[]; gaps: number[]; pts: Pt[]; rPx: number; ok: boolean; offPaper: boolean; edges: number[]; rowEdge: number };
   const raws: Raw[] = allRows.map(row => {
-    const geo = geoOf(h, row); if (!geo) return { key: row.key, fills: [], pts: [], rPx: 0, ok: false, offPaper: true, edges: [], rowEdge: 0 };
+    const geo = geoOf(h, row); if (!geo) return { key: row.key, fills: [], covers: [], gaps: [], pts: [], rPx: 0, ok: false, offPaper: true, edges: [], rowEdge: 0 };
     const tr = rowLock.get(row.key) || { dx: 0, dy: 0, s: 0 };
-    const useDx = tr.dx, useDy = tr.dy;
-    const pts = geo.pts.map(p => [p[0] + useDx, p[1] + useDy] as Pt);
+    const off = alongRow(g, geo.pts.map((p): Pt => [p[0] + tr.dx, p[1] + tr.dy]), geo.rPx).map((o): Pt => [o[0] + tr.dx, o[1] + tr.dy]);
+    const pts = geo.pts.map((p, i): Pt => [p[0] + off[i][0], p[1] + off[i][1]]);
     // per-bubble diagonal paper sampling (sheet diagonals so rotated photos align properly)
-    const diag = row.bubbles.map(b => [0, 1, 2, 3].map(qIdx => {
+    const diag = row.bubbles.map((b, bi) => [0, 1, 2, 3].map(qIdx => {
       let s = 0, n = 0;
       for (let j = 0; j < 3; j++) {
         const a = DIAG[qIdx * 3 + j];
         const q = apply(h, [b.x + Math.cos(a) * b.r * 1.62, b.y + Math.sin(a) * b.r * 1.62]);
-        const v = sample(g, q[0] + useDx, q[1] + useDy);
+        const v = sample(g, q[0] + off[bi][0], q[1] + off[bi][1]);
         if (!Number.isNaN(v)) { s += v; n++; }
       }
       return n ? s / n : NaN;
@@ -460,11 +514,11 @@ export function scanSheet(input: Gray, inputLayout: SheetLayout, opt: { found?: 
       return s.length ? s.reduce((a, b) => a + b, 0) / s.length : NaN;
     });
     const rowPaper = median(localPapers);
-    const fills = pts.map((p, i) => {
-      const v = fillOf(g, p, geo.rPx);
+    const marks = pts.map((p, i) => {
       const lp = Number.isNaN(localPapers[i]) ? rowPaper : localPapers[i];
-      return Math.max(0, Math.min(1.2, (lp - v) / Math.max(18, lp * (1 - kInk))));
+      return markOf(diskSamples(g, p, geo.rPx), lp, Math.max(18, lp * (1 - kInk)));
     });
+    const fills = marks.map(m => m.fill), covers = marks.map(m => m.cover), gaps = marks.map(m => m.gaps);
     const edges = pts.map(p => edgeScore(g, [p], geo.rPx, 0, 0));
     const rowEdge = median(edges);
 
@@ -483,8 +537,8 @@ export function scanSheet(input: Gray, inputLayout: SheetLayout, opt: { found?: 
     // Distinguish dark desk (dark + weak/no printed circles) from a real shadow over valid paper (dark but crisp circles!)
     const dim = rowPaper < 0.30 * expectedPaper || (rowPaper < 0.48 * expectedPaper && rowEdge < 0.16);
     const offPaper = straddle || dim;
-    if (opt.debug) opt.debug.push({ key: row.key, straddle, dim, paper: Math.round(rowPaper), diag: diag.map(d => d.map(v => Math.round(v))), edges: edges.map(e => +e.toFixed(3)), fills: fills.map(v => +v.toFixed(2)), lock: +tr.s.toFixed(3), off: [+useDx.toFixed(1), +useDy.toFixed(1)] });
-    return { key: row.key, fills, pts, rPx: geo.rPx, ok: !offPaper, offPaper, edges, rowEdge };
+    if (opt.debug) opt.debug.push({ key: row.key, straddle, dim, paper: Math.round(rowPaper), diag: diag.map(d => d.map(v => Math.round(v))), edges: edges.map(e => +e.toFixed(3)), fills: fills.map(v => +v.toFixed(2)), covers: covers.map(v => +v.toFixed(2)), gaps, lock: +tr.s.toFixed(3), off: [+tr.dx.toFixed(1), +tr.dy.toFixed(1)], bend: off.map(o => [+(o[0] - tr.dx).toFixed(1), +(o[1] - tr.dy).toFixed(1)]) });
+    return { key: row.key, fills, covers, gaps, pts, rPx: geo.rPx, ok: !offPaper, offPaper, edges, rowEdge };
   });
 
   // printed circles check (use question rows to establish sheet-wide printed circle contrast so unprinted ID rows don't skew medRow)
@@ -513,18 +567,48 @@ export function scanSheet(input: Gray, inputLayout: SheetLayout, opt: { found?: 
     if (badBubble) r.ok = false;
   });
 
-  const decide = (fills: number[], labels: string[]): { marked: string[]; status: Status; conf: number } => {
-    const idx = fills.map((v, i) => i).sort((a, b) => fills[b] - fills[a]);
-    const f1 = fills[idx[0]] ?? 0, f2 = fills[idx[1]] ?? 0;
-    const on = idx.filter(i => fills[i] >= T);
-    if (on.length === 1) return { marked: [labels[on[0]]], status: 'ok', conf: Math.min(1, (f1 - Math.max(T, f2)) / 0.3 + 0.3) };
-    if (on.length > 1) {
-      if (f1 - f2 >= 0.22 && f2 < Math.max(T + 0.05, f1 * 0.55)) return { marked: [labels[idx[0]]], status: 'erased', conf: Math.min(1, (f1 - f2) / 0.5) };
-      const ordered = on.slice().sort((a, b) => a - b).map(i => labels[i]);
-      return { marked: ordered, status: 'multi', conf: 1 };
+  // What each mark is. A real fill covers the circle and is about as dark as the sheet's other fills. A line, cross,
+  // slash or dot covers a strip of it (its shape shows it while the bubble is big enough in the photo) and is about half
+  // as dark (which survives blur and distance, because blur spreads ink without removing it). Kinds:
+  //   fill  → an answer;  light → probably an answer but flagged (a light or partly filled circle, or a mark too small to
+  //   judge by shape);  stray → flagged and never counted as an answer;  clean → nothing there.
+  const FULL_COVER = 0.66, SHARP_R = 7.5;
+  const marked = all.filter(v => v >= T).sort((a, b) => a - b);
+  const typical = marked.length >= 4 ? quantile(marked, 0.75) : Math.max(hi, 0.85);
+  const faintAt = Math.max(0.20, lo + 0.11);
+  type Kind = 'fill' | 'light' | 'stray' | 'clean';
+  const kindOf = (r: Pick<Raw, 'fills' | 'covers' | 'gaps' | 'rPx'>, i: number): Kind => {
+    const f = r.fills[i]; if (!(f >= faintAt)) return 'clean';
+    const rel = f / typical;
+    // shape is only trusted while the bubble is big enough in the photo; darkness counts at every size, since a blurred
+    // cross can look round but stays lighter than a fill
+    if (r.rPx >= SHARP_R && !(r.covers[i] >= FULL_COVER && r.gaps[i] <= 1)) return rel >= 0.85 && r.covers[i] >= 0.75 ? 'light' : 'stray';
+    return f >= T && rel >= 0.85 ? 'fill' : rel >= 0.6 ? 'light' : 'stray';
+  };
+  const decide = (r: Pick<Raw, 'fills' | 'covers' | 'gaps' | 'rPx'>, labels: string[]): { marked: string[]; status: Status; conf: number } => {
+    const { fills } = r; const kind = fills.map((_, i) => kindOf(r, i));
+    const by = (k: Kind) => fills.map((_, i) => i).filter(i => kind[i] === k).sort((a, b) => fills[b] - fills[a]);
+    const fill = by('fill'), light = by('light'), stray = by('stray');
+    const rest = (i: number) => Math.max(0, ...fills.filter((_, j) => j !== i && kind[j] !== 'clean'), ...fills.filter((_, j) => j !== i && kind[j] === 'clean'));
+    if (fill.length > 1) {
+      const f1 = fills[fill[0]], f2 = fills[fill[1]];
+      if (f1 - f2 >= 0.22 && f2 < Math.max(T + 0.05, f1 * 0.55)) return { marked: [labels[fill[0]]], status: 'erased', conf: Math.min(1, (f1 - f2) / 0.5) };
+      return { marked: fill.slice().sort((a, b) => a - b).map(i => labels[i]), status: 'multi', conf: 1 };
     }
-    if (f1 >= Math.max(0.20, lo + 0.11) && f1 - f2 >= 0.13) return { marked: [labels[idx[0]]], status: 'faint', conf: (f1 - f2) / 0.4 };
-    return { marked: [], status: 'blank', conf: Math.min(1, (T - f1) / 0.2) };
+    if (fill.length === 1) {
+      const i = fill[0], conf = Math.min(1, (fills[i] - Math.max(T, rest(i))) / 0.3 + 0.3);
+      const second = light.filter(j => fills[j] >= T);
+      // a second mark at least about half as dark is a second answer; a much lighter one is what is left of an erasure
+      if (second.length) return fills[second[0]] >= Math.max(T + 0.05, fills[i] * 0.55)
+        ? { marked: [i, ...second.filter(j => fills[j] >= Math.max(T + 0.05, fills[i] * 0.55))].sort((a, b) => a - b).map(j => labels[j]), status: 'multi', conf: 0.6 }
+        : { marked: [labels[i]], status: 'erased', conf };
+      if (stray.some(j => fills[j] >= T)) return { marked: [labels[i]], status: 'stray', conf };
+      return { marked: [labels[i]], status: 'ok', conf };
+    }
+    if (light.length > 1 && fills[light[1]] >= T && fills[light[0]] - fills[light[1]] < 0.22) return { marked: light.filter(j => fills[j] >= T).sort((a, b) => a - b).map(j => labels[j]), status: 'multi', conf: 0.5 };
+    if (light.length && fills[light[0]] - rest(light[0]) >= 0.13) return { marked: [labels[light[0]]], status: stray.length ? 'stray' : 'faint', conf: (fills[light[0]] - rest(light[0])) / 0.4 };
+    if (stray.length || light.length) return { marked: [], status: 'stray', conf: 0 };
+    return { marked: [], status: 'blank', conf: Math.min(1, (T - Math.max(0, ...fills)) / 0.2) };
   };
 
   const dots: ScanResult['dots'] = [];
@@ -536,7 +620,7 @@ export function scanSheet(input: Gray, inputLayout: SheetLayout, opt: { found?: 
       r.pts.forEach(p => { const q = toImg(p); dots.push({ x: q[0], y: q[1], r: r.rPx * k, on: false, bad: true }); });
       return { q: row.q, marked: [], status: 'unreadable', fills: r.fills, conf: 0 };
     }
-    const d = decide(r.fills, labels);
+    const d = decide(r, labels);
     r.pts.forEach((p, i) => { const q = toImg(p); dots.push({ x: q[0], y: q[1], r: r.rPx * k, on: d.marked.includes(labels[i]) }); });
     return { q: row.q, fills: r.fills.map(v => +v.toFixed(3)), ...d };
   });
@@ -555,7 +639,7 @@ export function scanSheet(input: Gray, inputLayout: SheetLayout, opt: { found?: 
       L.id.slice(0, idLen).forEach(row => {
         const r = raw.get('d' + row.digit)!;
         if (!r.ok) { st.push('unreadable'); value += '?'; return; }
-        const d = decide(r.fills, row.bubbles.map(b => b.l)); st.push(d.status);
+        const d = decide(r, row.bubbles.map(b => b.l)); st.push(d.status);
         value += d.marked.length === 1 ? d.marked[0] : d.status === 'blank' ? ' ' : '?';
         r.pts.forEach((p, i) => { const q = toImg(p); dots.push({ x: q[0], y: q[1], r: r.rPx * k, on: d.marked.includes(row.bubbles[i].l) }); });
       });

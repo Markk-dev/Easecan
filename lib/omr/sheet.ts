@@ -61,8 +61,12 @@ export function sheetLayout(spec: SheetSpec): SheetLayout {
   if (D) {
     idW = idPitch * 11.2; idH = idPitch * (D + 0.4) + 2.6 * k;
     const ix = R - idW, iy = y0;
-    texts.push({ x: ix, y: iy + 1.9 * k, t: 'Student ID', size: 1.9 * k, weight: 600 });
-    texts.push({ x: R, y: iy + 1.9 * k, t: 'write it, then fill one per row', size: 1.45 * k, anchor: 'end', fill: '#777' });
+    // the label and the hint share the width of the ID grid: size them so they never run into each other
+    const hint = 'write it, then fill one per row';
+    const ls = Math.min(1.9 * k, 3), lw = 'Student ID'.length * ls * 0.6;
+    const hs = Math.max(1.2, Math.min(1.45 * k, (idW - lw - 2) / (hint.length * 0.52)));
+    texts.push({ x: ix, y: iy + 1.9 * k, t: 'Student ID', size: ls, weight: 600 });
+    texts.push({ x: R, y: iy + 1.9 * k, t: hint, size: hs, anchor: 'end', fill: '#777' });
     for (let dgt = 0; dgt < D; dgt++) {
       const cy = iy + 2.6 * k + idPitch * (dgt + 0.5) + 0.4;
       const box = { x: ix, y: cy - idPitch * 0.44, w: idPitch * 1.05, h: idPitch * 0.88 };

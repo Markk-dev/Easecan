@@ -154,11 +154,11 @@ export default function ScanTab({ e, papers, setPapers, review }: { e: GradeExam
 
   return (
     <div className="g-panel">
-      <div className="g-drop" style={{ gridTemplateColumns: 'auto 1fr auto' }}>
+      <div className="g-drop">
         <span className="ico"><Icon i={Camera} s={24} /></span>
         <div>
           <h3>Scan with the camera</h3>
-          <p>Hold the phone over one sheet at a time; it saves by itself and beeps. Works from about 50 cm with good light.{!keyed && ' Set the answer key first to see scores.'}</p>
+          <p>Hold the phone 30 to 60 cm above one sheet at a time, the whole sheet in view; it saves by itself and beeps. Good light helps.{!keyed && ' Set the answer key first to see scores.'}</p>
         </div>
         <div className="row">
           <label className="btn ghost" aria-busy={busyFiles > 0}><Icon i={Images} s={15} />{busyFiles ? `Reading ${busyFiles}…` : 'Add photos'}<input type="file" accept="image/*" multiple hidden onChange={ev => { if (ev.target.files) addPhotos(ev.target.files); ev.target.value = ''; }} /></label>

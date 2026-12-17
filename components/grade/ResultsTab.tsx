@@ -33,10 +33,10 @@ export default function ResultsTab({ e, set, papers, open }: { e: GradeExam; set
   return (
     <div className="g-panel">
       <div className="r-stats">
-        <div className="r-stat"><b>{papers.length}</b><span>papers</span></div>
+        <div className="r-stat"><b>{papers.length}</b><span>paper{papers.length === 1 ? '' : 's'}</span></div>
         <div className="r-stat"><b>{total ? `${avg.toFixed(1)}` : '–'}</b><span>average of {total}</span></div>
         <div className="r-stat"><b>{total && scores.length ? Math.max(...scores) : '–'}</b><span>highest</span></div>
-        <div className="r-stat"><b>{rows.filter(r => r.flags).length}</b><span>papers to check</span></div>
+        <div className="r-stat"><b>{rows.filter(r => r.flags).length}</b><span>{rows.filter(r => r.flags).length === 1 ? 'paper' : 'papers'} to check</span></div>
       </div>
       <div className="row between" style={{ marginBottom: 8 }}>
         <h3 style={{ margin: 0, fontFamily: 'var(--font-sans)', fontSize: 15 }}>Papers</h3>

@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "npx serve out",
     "test": "tsx tests/omr.test.ts",
+    "bench": "tsx tests/samples.ts --strict",
     "typecheck": "tsc --noEmit",
     "editor": "animejs-editor serve"
   },

@@ -1,5 +1,6 @@
 /* Grader checks: exam reading (keys from highlight / bold / answer-key list, true-false parts) and the scanner end to end
-   on a sheet drawn here, photographed at an angle with three of its eight marks cut off. Run: npx tsx tests/omr.test.ts */
+   on a sheet drawn here, photographed at an angle with three of its eight marks cut off, and with stray crosses and lines.
+   Run: npx tsx tests/omr.test.ts. The real photos in Sample/ are checked by tests/samples.ts (npm run bench). */
 import JSZip from 'jszip';
 import { DOMParser } from '@xmldom/xmldom';
 import { readExamDocx } from '../lib/omr/exam';
@@ -34,10 +35,10 @@ async function examDocx() {
 }
 
 /** a photo of the sheet: drawn at 2×2 supersampling through a perspective map, with pencil-dark fills */
-function photo(L: SheetLayout, fills: Record<number, string>, idDigits: string, opt: { w: number; h: number; Hm: number[]; cut?: (x: number, y: number) => boolean }) {
+function photo(L: SheetLayout, fills: Record<number, string>, idDigits: string, opt: { w: number; h: number; Hm: number[]; cut?: (x: number, y: number) => boolean; strays?: Record<number, { l: string; kind: 'x' | 'line' }> }) {
   const Hi = inv(opt.Hm); const d = new Uint8Array(opt.w * opt.h);
-  const bub = L.rows.flatMap(r => r.bubbles.map(b => ({ b, on: fills[r.q] === b.l })))
-    .concat(L.id.flatMap(r => r.bubbles.map(b => ({ b, on: idDigits[r.digit] === b.l }))));
+  const bub = L.rows.flatMap(r => r.bubbles.map(b => ({ b, on: fills[r.q] === b.l, stray: opt.strays?.[r.q]?.l === b.l ? opt.strays[r.q].kind : undefined })))
+    .concat(L.id.flatMap(r => r.bubbles.map(b => ({ b, on: idDigits[r.digit] === b.l, stray: undefined as 'x' | 'line' | undefined }))));
   const grid = new Map<string, typeof bub>(); const key = (x: number, y: number) => `${Math.floor(x / 4)},${Math.floor(y / 4)}`;
   bub.forEach(o => { for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { const k = key(o.b.x + dx * 4, o.b.y + dy * 4); grid.set(k, [...(grid.get(k) || []), o]); } });
   const shade = (x: number, y: number) => {
@@ -49,6 +50,9 @@ function photo(L: SheetLayout, fills: Record<number, string>, idDigits: string, 
     for (const o of grid.get(key(x, y)) || []) {
       const dd = Math.hypot(x - o.b.x, y - o.b.y);
       if (o.on && dd < o.b.r * 1.02) return 70;
+      const ux = x - o.b.x, uy = y - o.b.y, pen = o.b.r * 0.2; // a pen stroke about a fifth of the bubble wide
+      if (o.stray === 'line' && dd < o.b.r * 1.25 && Math.abs(ux) < pen) return 70;
+      if (o.stray === 'x' && dd < o.b.r * 1.2 && (Math.abs(ux - uy) < pen * 1.41 || Math.abs(ux + uy) < pen * 1.41)) return 70;
       if (Math.abs(dd - o.b.r) < Math.max(0.11, o.b.r * 0.08)) return 70;
     }
     return 235;
@@ -121,6 +125,18 @@ function photo(L: SheetLayout, fills: Record<number, string>, idDigits: string, 
   const rShadow = scanSheet(imgShadow, La4);
   const wrongShadow = rShadow.answers.filter(a => (fills[a.q] ? a.marked.join() !== fills[a.q] : a.status !== 'blank'));
   check('reads through harsh -55% shadow', rShadow.ok && !wrongShadow.length, `wrong=${wrongShadow.length}`);
+
+  // a cross or a line through a bubble is a stray mark: flagged, never read as an answer; a real fill beside one still counts
+  const strayFills: Record<number, string> = { 1: 'B', 2: 'C', 3: 'A', 4: 'D', 5: 'B', 6: 'A' };
+  const imgStray = photo(La4, strayFills, '42', { w: 800, h: 1020, Hm: Ha4, strays: { 7: { l: 'C', kind: 'x' }, 8: { l: 'B', kind: 'line' }, 9: { l: 'D', kind: 'x' } } });
+  // q9 also has a real fill on A, beside the crossed-out D
+  const imgStray2 = photo(La4, { ...strayFills, 9: 'A' }, '42', { w: 800, h: 1020, Hm: Ha4, strays: { 7: { l: 'C', kind: 'x' }, 8: { l: 'B', kind: 'line' }, 9: { l: 'D', kind: 'x' } } });
+  const rs = scanSheet(imgStray, La4), rs2 = scanSheet(imgStray2, La4);
+  const st = (r: typeof rs, q: number) => { const a = r.answers.find(x => x.q === q)!; return `${a.marked.join('')}/${a.status}`; };
+  check('a cross is a stray mark, not an answer', st(rs, 7) === '/stray' && st(rs, 9) === '/stray', `${st(rs, 7)} ${st(rs, 9)}`);
+  check('a line through a bubble is a stray mark', st(rs, 8) === '/stray', st(rs, 8));
+  check('a fill beside a crossed-out choice still counts, flagged', st(rs2, 9) === 'A/stray', st(rs2, 9));
+  check('fills around the strays read', [1, 2, 3, 4, 5, 6].every(q => rs.answers.find(a => a.q === q)!.marked.join() === strayFills[q]), [1, 2, 3, 4, 5, 6].map(q => st(rs, q)).join(' '));
 
   console.log(fails ? `✗ ${fails} failed, ${passes} passed` : `✓ ${passes} grader checks passed`);
   if (fails) process.exit(1);

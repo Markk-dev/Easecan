@@ -1,12 +1,13 @@
 'use client';
-/* One scanned paper: what was read, what the key says, and fixes. Flagged items (two marks, faint, erased, unreadable)
-   are tinted; clicking a choice overrides the reading for that item only. */
-import { useEffect, useMemo } from 'react';
+/* One scanned paper: what was read, what the key says, and fixes. Flagged items (two marks, faint, erased, a stray cross or line, unreadable)
+   are tinted; clicking a choice overrides the reading for that item only. "To check" shows the flagged items alone. On a
+   phone it fills the screen, with the name and score kept at the top. */
+import { useEffect, useMemo, useState } from 'react';
 import { Trash, X } from '@phosphor-icons/react';
 import Icon from '@/components/Icon';
 import { FLAG, GradeExam, Paper, rosterMap, scorePaper, sheetKey, sheetQuestions } from '@/lib/omr/store';
 
-const STATUS: Record<string, string> = { multi: 'Two marks', faint: 'Faint', erased: 'Erasure', unreadable: 'Not in photo', blank: 'Blank' };
+const STATUS: Record<string, string> = { multi: 'Two marks', faint: 'Faint', erased: 'Erasure', stray: 'Stray mark', unreadable: 'Not in photo', blank: 'Blank' };
 
 export default function PaperView({ e, p, onChange, onDelete, onClose }: { e: GradeExam; p: Paper; onChange: (p: Paper) => void; onDelete: () => void; onClose: () => void }) {
   const key = useMemo(() => sheetKey(e), [e]);
@@ -21,29 +22,39 @@ export default function PaperView({ e, p, onChange, onDelete, onClose }: { e: Gr
     if (next.join() === a.marked.join() && !FLAG.includes(a.status)) delete o[q]; else o[q] = next;
     const sc = scorePaper(e, p.answers, o); onChange({ ...p, overrides: o, ...sc });
   };
-  const flagged = p.answers.filter(a => !p.overrides[a.q] && FLAG.includes(a.status)).length;
+  const isFlagged = (a: Paper['answers'][number]) => !p.overrides[a.q] && FLAG.includes(a.status);
+  const flagged = p.answers.filter(isFlagged).length;
+  // the filter keeps an item on screen after it is fixed, so a tap does not make the row jump away
+  const [only, setOnly] = useState<Set<number> | null>(null);
+  const shown = only ? p.answers.filter(a => only.has(a.q)) : p.answers;
   return (
-    <div className="scrim" onMouseDown={ev => ev.target === ev.currentTarget && onClose()}>
-      <div className="modal card" role="dialog" aria-label="Paper" style={{ width: 'min(860px, 100%)', maxHeight: '90vh', overflow: 'auto', padding: 20 }}>
-        <div className="row between" style={{ alignItems: 'flex-start', marginBottom: 14 }}>
-          <div className="row" style={{ gap: 14 }}>
+    <div className="scrim pv-scrim" onMouseDown={ev => ev.target === ev.currentTarget && onClose()}>
+      <div className="modal card pv" role="dialog" aria-label="Paper">
+        <div className="pv-head">
+          <div className="pv-who">
             <div className="score-ring" style={{ '--p': s.total ? Math.round(100 * s.score / s.total) : 0 } as React.CSSProperties}>{s.score}</div>
             <div className="stack" style={{ gap: 4 }}>
-              <input className="input" value={p.name} placeholder="Student name" onChange={ev => onChange({ ...p, name: ev.target.value })} style={{ width: 260, fontWeight: 600 }} list="roster-names" />
+              <input className="input pv-name" value={p.name} placeholder="Student name" aria-label="Student name" onChange={ev => onChange({ ...p, name: ev.target.value })} list="roster-names" />
               <datalist id="roster-names">{[...roster.values()].map(n => <option key={n} value={n} />)}</datalist>
-              <div className="row" style={{ gap: 6 }}>
-                <input className="input" value={p.studentId} placeholder="ID" onChange={ev => { const id = ev.target.value; onChange({ ...p, studentId: id, name: p.name || roster.get(id.replace(/\D/g, '')) || '' }); }} style={{ width: 140, height: 28, fontSize: 12 }} />
-                <span className="muted" style={{ fontSize: 12 }}>{s.score} of {s.total}{flagged ? ` · ${flagged} to check` : ''}</span>
+              <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                <input className="input pv-id" value={p.studentId} placeholder="ID" aria-label="Student ID" inputMode="numeric" onChange={ev => { const id = ev.target.value; onChange({ ...p, studentId: id, name: p.name || roster.get(id.replace(/\D/g, '')) || '' }); }} />
+                <span className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>{s.score} of {s.total}</span>
               </div>
             </div>
           </div>
-          <div className="row">
-            <button className="btn ghost sm danger" onClick={onDelete}><Icon i={Trash} s={14} />Delete</button>
-            <button className="btn ghost icon sm" onClick={onClose} aria-label="Close"><Icon i={X} s={16} /></button>
-          </div>
+          <button className="btn ghost icon" onClick={onClose} aria-label="Close"><Icon i={X} s={18} /></button>
         </div>
+        <div className="pv-tools">
+          <div className="seg">
+            <button aria-pressed={!only} onClick={() => setOnly(null)}>All {p.answers.length}</button>
+            <button aria-pressed={!!only} disabled={!flagged && !only} onClick={() => setOnly(new Set(p.answers.filter(isFlagged).map(a => a.q)))}>To check {flagged}</button>
+          </div>
+          {only && !flagged && <span className="muted" style={{ fontSize: 12, marginRight: 'auto' }}>All checked</span>}
+          <button className="btn ghost sm danger" onClick={onDelete}><Icon i={Trash} s={14} />Delete paper</button>
+        </div>
+        <div className="pv-body">
         <div className="ans-grid">
-          {p.answers.map(a => {
+          {shown.map(a => {
             const k = key[a.q] || []; const got = p.overrides[a.q] ?? a.marked; const over = !!p.overrides[a.q];
             const flag = !over && FLAG.includes(a.status); const right = k.length > 0 && got.length === 1 && k.includes(got[0]);
             const q = qs[a.q - 1];
@@ -59,6 +70,7 @@ export default function PaperView({ e, p, onChange, onDelete, onClose }: { e: Gr
               </div>
             );
           })}
+        </div>
         </div>
       </div>
     </div>

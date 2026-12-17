@@ -44,7 +44,7 @@ export function rosterMap(e: GradeExam) {
   e.roster.split(/\r?\n/).forEach(l => { const x = l.trim().match(/^([0-9][0-9\-]*)\s*[,;\t ]\s*(.+)$/); if (x) m.set(x[1].replace(/\D/g, ''), x[2].trim()); });
   return m;
 }
-export const FLAG: Status[] = ['multi', 'faint', 'erased', 'unreadable'];
+export const FLAG: Status[] = ['multi', 'faint', 'erased', 'stray', 'unreadable'];
 export function scorePaper(e: GradeExam, answers: Answer[], overrides: Record<number, string[]>) {
   const key = sheetKey(e); let score = 0, total = 0, flags = 0;
   answers.forEach(a => {
