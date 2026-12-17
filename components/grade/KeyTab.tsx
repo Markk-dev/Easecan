@@ -5,7 +5,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { ClipboardText, Eraser } from '@phosphor-icons/react';
 import Icon from '@/components/Icon';
-import Popover from '@/components/Popover';
+import Panel from './Panel';
 import { GradeExam } from '@/lib/omr/store';
 import { toast } from '@/lib/toast';
 
@@ -13,7 +13,6 @@ export default function KeyTab({ e, set }: { e: GradeExam; set: (f: (e: GradeExa
   const [only, setOnly] = useState<'all' | 'missing'>('all');
   const [paste, setPaste] = useState('');
   const [pasteOpen, setPasteOpen] = useState(false);
-  const pasteBtn = useRef<HTMLButtonElement>(null);
   const rows = useRef<(HTMLDivElement | null)[]>([]);
   const gradable = e.exam.questions.filter(q => q.kind !== 'open');
   const keyed = gradable.filter(q => e.key[q.n]?.length).length;
@@ -69,13 +68,11 @@ export default function KeyTab({ e, set }: { e: GradeExam; set: (f: (e: GradeExa
         </div>
         <div className="row k-tools">
           <div className="seg"><button aria-pressed={only === 'all'} onClick={() => setOnly('all')}>All</button><button aria-pressed={only === 'missing'} onClick={() => setOnly('missing')}>Not keyed</button></div>
-          <button ref={pasteBtn} className="btn sm" onClick={() => setPasteOpen(o => !o)} aria-expanded={pasteOpen}><Icon i={ClipboardText} s={14} />Paste key</button>
-          <Popover open={pasteOpen} anchor={pasteBtn} onClose={() => setPasteOpen(false)} align="right" width={300} style={{ padding: 10 }}>
-            <div className="stack" style={{ gap: 8 }}>
-              <textarea className="input" rows={4} style={{ height: 'auto', padding: 8 }} placeholder={'1 B  2 C  3 A …\nor  BCADA…'} value={paste} onChange={ev => setPaste(ev.target.value)} />
-              <button className="btn teal sm" onClick={applyPaste} disabled={!paste.trim()}>Set answers</button>
-            </div>
-          </Popover>
+          <button className="btn sm" onClick={() => setPasteOpen(true)} aria-haspopup="dialog"><Icon i={ClipboardText} s={14} />Paste key</button>
+          <Panel open={pasteOpen} onClose={() => setPasteOpen(false)} title="Paste the answer key" description={`Numbered, like "1 B 2 C", or the letters in order, like "BCADA". It fills ${gradable.length} items.`} width={420}
+            footer={<button className="btn teal" onClick={applyPaste} disabled={!paste.trim()}>Set answers</button>}>
+            <textarea className="input" rows={8} style={{ height: 'auto', padding: 10, lineHeight: 1.5 }} placeholder={'1 B  2 C  3 A …\nor  BCADA…'} value={paste} onChange={ev => setPaste(ev.target.value)} />
+          </Panel>
           <button className="btn sm ghost" disabled={!keyed} onClick={() => { const old = e.key; set(x => ({ ...x, key: {} })); toast('Key cleared', { action: { label: 'Undo', run: () => set(x => ({ ...x, key: old })) } }); }}><Icon i={Eraser} s={14} />Clear</button>
         </div>
       </div>

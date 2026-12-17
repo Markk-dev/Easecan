@@ -9,7 +9,7 @@
 export const MARKER_CODES = [202, 266, 285, 119, 79, 483, 240, 19]; // 3×3 bits, row-major, bit = black; min distance 3 over all rotations
 export const MARKER_NAMES = ['top left', 'top centre', 'top right', 'middle left', 'middle right', 'bottom left', 'bottom centre', 'bottom right'];
 
-export type PaperId = 'q-folio' | 'h-folio' | 'folio' | 'a6' | 'a5' | 'a4' | 'letter';
+export type PaperId = 'q-folio' | 'h-folio' | 'folio' | 'a6' | 'a5' | 'a4' | 'letter' | 'h-letter';
 export const PAPERS: Record<PaperId, { label: string; hint: string; w: number; h: number; page: { w: number; h: number; cols: number; rows: number } }> = {
   'q-folio': { label: '¼ long', hint: '4 per long (folio) page', w: 108, h: 165, page: { w: 216, h: 330, cols: 2, rows: 2 } },
   'h-folio': { label: '½ long', hint: '2 per long (folio) page', w: 216, h: 165, page: { w: 216, h: 330, cols: 1, rows: 2 } },
@@ -18,6 +18,7 @@ export const PAPERS: Record<PaperId, { label: string; hint: string; w: number; h
   a5: { label: '½ A4', hint: '2 per A4 page', w: 210, h: 148.5, page: { w: 210, h: 297, cols: 1, rows: 2 } },
   a4: { label: 'A4', hint: '210 × 297 mm', w: 210, h: 297, page: { w: 210, h: 297, cols: 1, rows: 1 } },
   letter: { label: 'Short', hint: '8.5 × 11 in', w: 216, h: 279, page: { w: 216, h: 279, cols: 1, rows: 1 } },
+  'h-letter': { label: '½ short', hint: '2 per short (letter) page', w: 216, h: 139.5, page: { w: 216, h: 279, cols: 1, rows: 2 } },
 };
 
 export interface SheetQ { n: number; choices: string[] }
@@ -31,7 +32,20 @@ export interface Line { x1: number; y1: number; x2: number; y2: number; w?: numb
 export interface SheetLayout {
   w: number; h: number; spec: SheetSpec; markers: Marker[]; rows: Row[]; id: IdRow[]; pitch: number; idPitch: number;
   texts: Text[]; lines: Line[]; areas: { header: [number, number]; answers: [number, number] }; small: boolean;
+  /** how well the questions fit this paper: 'ok'; 'small' (bubbles under 3.6 mm: they read, from closer up);
+      'too-small' (under 3.2 mm: too small to fill neatly and read reliably, so the app does not offer it) */
+  fit: Fit;
 }
+export type Fit = 'ok' | 'small' | 'too-small';
+/** bubble pitch limits, in mm; a bubble is 0.72 of its pitch across */
+export const PITCH_OK = 5, PITCH_MIN = 4.4;
+/** the paper picker: each stock and the cuts it comes in */
+export const STOCKS: { id: string; label: string; hint: string; cuts: { label: string; paper: PaperId }[] }[] = [
+  { id: 'long', label: 'Long', hint: '8.5 × 13 in, folio', cuts: [{ label: 'Whole', paper: 'folio' }, { label: '½', paper: 'h-folio' }, { label: '¼', paper: 'q-folio' }] },
+  { id: 'short', label: 'Short', hint: '8.5 × 11 in, letter', cuts: [{ label: 'Whole', paper: 'letter' }, { label: '½', paper: 'h-letter' }] },
+  { id: 'a4', label: 'A4', hint: '210 × 297 mm', cuts: [{ label: 'Whole', paper: 'a4' }, { label: '½', paper: 'a5' }, { label: '¼', paper: 'a6' }] },
+];
+export const stockOf = (paper: PaperId) => STOCKS.find(st => st.cuts.some(c => c.paper === paper)) || STOCKS[0];
 
 const M = 6; // marker inset from the paper edge
 export function sheetLayout(spec: SheetSpec): SheetLayout {
@@ -119,7 +133,7 @@ export function sheetLayout(spec: SheetSpec): SheetLayout {
     const cy = gy + p * (r + 0.5) + 0.4 * p * Math.floor(r / 5);
     rows.push({ q: q.n, col, label: { x: x0 + p * 1.15, y: cy }, bubbles: q.choices.map((l, c) => ({ x: x0 + p * (1.45 + c + 0.5), y: cy, r: p * 0.36, l })) });
   });
-  return { w, h, spec, markers, rows, id, pitch: p, idPitch, texts, lines, areas: { header: [y0, headerEnd], answers: [top, bot] }, small: p < 3.6 };
+  return { w, h, spec, markers, rows, id, pitch: p, idPitch, texts, lines, areas: { header: [y0, headerEnd], answers: [top, bot] }, small: p < PITCH_OK, fit: p >= PITCH_OK ? 'ok' : p >= PITCH_MIN ? 'small' : 'too-small' };
 }
 function clip(t: string, n: number) { n = Math.max(4, Math.floor(n)); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t; }
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));

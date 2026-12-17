@@ -1,35 +1,44 @@
-/* Grader data: exams (questions, key, sheet settings) and the papers scanned for them. Kept in IndexedDB; nothing leaves
-   the device. */
+/* Grader data: folders, exams (questions, key, sheet settings) and the papers scanned for them. Kept in IndexedDB;
+   nothing leaves the device unless the teacher downloads a backup or a CSV. */
 import type { Exam } from './exam';
 import type { Answer, Status } from './scan';
-import { PaperId, SheetLayout, sheetLayout } from './sheet';
+import { PaperId, PAPERS, SheetLayout, sheetLayout } from './sheet';
+
+/** a folder of exams: a school year, a term, a class; whatever the teacher names it */
+export interface Folder { id: string; name: string; created: number }
 
 export interface GradeExam {
   id: string; created: number; updated: number;
   title: string; subtitle: string; fileName?: string;
   exam: Exam; key: Record<number, string[]>;
-  paper: PaperId; idDigits: number; code: string;
-  roster: string; // "id name" lines, optional
+  paper: PaperId; idDigits: number; code: string; // idDigits: sheets no longer carry a student ID (always 0 now)
+  roster: string; // the class list: one name a line (older lists may start with an ID)
+  folder?: string; // Folder id; none = not in a folder
+  passPct?: number; // passing score, percent of the items; 75 when unset
 }
 export interface Paper {
   id: string; at: number; studentId: string; name: string;
   answers: Answer[]; overrides: Record<number, string[]>;
   score: number; total: number; flags: number; source: 'camera' | 'photo';
 }
-export const GKEYS = { exams: 'grade:exams', papers: (id: string) => `grade:papers:${id}` };
+export const GKEYS = { exams: 'grade:exams', folders: 'grade:folders', papers: (id: string) => `grade:papers:${id}` };
 
 export const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
-export function newExam(exam: Exam, fileName?: string): GradeExam {
+export function newExam(exam: Exam, fileName?: string, folder?: string): GradeExam {
   const key: Record<number, string[]> = {}; exam.questions.forEach(q => { if (q.key.length) key[q.n] = q.key; });
   const id = uid();
-  return {
+  const e: GradeExam = {
     id, created: Date.now(), updated: Date.now(), title: exam.title, subtitle: [exam.course, exam.term].filter(Boolean).join(' · '), fileName,
-    exam, key, paper: exam.gradable > 80 ? 'h-folio' : 'q-folio', idDigits: 6, code: 'EX-' + id.slice(0, 4).toUpperCase(), roster: '',
+    exam, key, paper: 'q-folio', idDigits: 0, code: 'EX-' + id.slice(0, 4).toUpperCase(), roster: '', folder, passPct: 75,
   };
+  // the smallest cut of long bond paper whose bubbles are a comfortable size, else the smallest one that still reads
+  const cuts: PaperId[] = ['q-folio', 'h-folio', 'folio'];
+  e.paper = cuts.find(p => layoutOf({ ...e, paper: p }).fit === 'ok') || cuts.find(p => layoutOf({ ...e, paper: p }).fit !== 'too-small') || 'folio';
+  return e;
 }
 export function layoutOf(e: GradeExam): SheetLayout {
   return sheetLayout({
-    paper: e.paper, idDigits: e.idDigits, title: e.title, subtitle: e.subtitle, code: e.code,
+    paper: PAPERS[e.paper] ? e.paper : 'q-folio', idDigits: 0, title: e.title, subtitle: e.subtitle, code: e.code,
     questions: e.exam.questions.filter(q => q.kind !== 'open').map((q, i) => ({ n: i + 1, choices: q.choices.map(c => c.l) })),
   });
 }
@@ -39,10 +48,9 @@ export function sheetQuestions(e: GradeExam) { return e.exam.questions.filter(q 
 export function sheetKey(e: GradeExam): Record<number, string[]> {
   const o: Record<number, string[]> = {}; sheetQuestions(e).forEach((q, i) => { if (e.key[q.n]?.length) o[i + 1] = e.key[q.n]; }); return o;
 }
-export function rosterMap(e: GradeExam) {
-  const m = new Map<string, string>();
-  e.roster.split(/\r?\n/).forEach(l => { const x = l.trim().match(/^([0-9][0-9\-]*)\s*[,;\t ]\s*(.+)$/); if (x) m.set(x[1].replace(/\D/g, ''), x[2].trim()); });
-  return m;
+/** the class list's names, in order (an ID at the start of a line, from older lists, is left out) */
+export function rosterNames(e: GradeExam) {
+  return e.roster.split(/\r?\n/).map(l => l.trim().replace(/^[0-9][0-9\-]*\s*[,;\t ]\s*/, '')).filter(Boolean);
 }
 export const FLAG: Status[] = ['multi', 'faint', 'erased', 'stray', 'unreadable'];
 export function scorePaper(e: GradeExam, answers: Answer[], overrides: Record<number, string[]>) {
@@ -54,4 +62,44 @@ export function scorePaper(e: GradeExam, answers: Answer[], overrides: Record<nu
     if (got.length === 1 && k.includes(got[0])) score++;
   });
   return { score, total, flags };
+}
+
+/** passing score: at least passPct of the items, rounded up (75% of 65 items is 49) */
+export const passPctOf = (e: GradeExam) => e.passPct ?? 75;
+export const passMark = (e: GradeExam, total: number) => Math.ceil((passPctOf(e) / 100) * total - 1e-9);
+
+/** what a paper's answers come to, item by item, for the review and the class statistics */
+export type Verdict = 'right' | 'wrong' | 'blank' | 'check' | 'nokey';
+export function verdictOf(key: string[] | undefined, got: string[], flagged: boolean): Verdict {
+  if (flagged) return 'check';
+  if (!key?.length) return 'nokey';
+  if (!got.length) return 'blank';
+  return got.length === 1 && key.includes(got[0]) ? 'right' : 'wrong';
+}
+
+/** class results for one exam: the four headline numbers, pass and fail, and how each item went */
+export function examStats(e: GradeExam, papers: Paper[]) {
+  const key = sheetKey(e); const qs = sheetQuestions(e);
+  const scored = papers.map(p => ({ p, ...scorePaper(e, p.answers, p.overrides) }));
+  const total = Object.keys(key).length; const mark = passMark(e, total);
+  const scores = scored.map(s => s.score);
+  const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : 0;
+  const passed = total ? scored.filter(s => s.score >= mark).length : 0;
+  const items = qs.map((q, i) => {
+    const n = i + 1; const k = key[n] || []; const counts: Record<string, number> = {}; let right = 0, seen = 0, blank = 0;
+    papers.forEach(p => {
+      const a = p.answers.find(x => x.q === n); if (!a || a.status === 'unreadable') return;
+      const got = p.overrides[n] ?? a.marked; seen++;
+      if (!got.length) { blank++; return; }
+      const g = got.length === 1 ? got[0] : got.join('+'); counts[g] = (counts[g] || 0) + 1;
+      if (k.length && got.length === 1 && k.includes(got[0])) right++;
+    });
+    const wrong = Object.entries(counts).filter(([l]) => !k.includes(l)).sort((a, b) => b[1] - a[1])[0];
+    return { n, q, k, seen, right, blank, pct: seen ? right / seen : 0, common: wrong ? { l: wrong[0], count: wrong[1] } : null };
+  });
+  return {
+    total, mark, avg, passed, failed: total ? scored.length - passed : 0,
+    highest: scores.length ? Math.max(...scores) : 0, lowest: scores.length ? Math.min(...scores) : 0,
+    checked: scored.filter(s => !s.flags).length, scored, items,
+  };
 }

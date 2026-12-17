@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, Images, Lightning, X } from '@phosphor-icons/react';
 import Icon from '@/components/Icon';
-import { GradeExam, layoutOf, Paper, rosterMap, scorePaper, uid } from '@/lib/omr/store';
+import { GradeExam, layoutOf, Paper, scorePaper, uid } from '@/lib/omr/store';
 import type { ScanResult } from '@/lib/omr/scan';
 import { PAPERS, SheetLayout } from '@/lib/omr/sheet';
 import { toast } from '@/lib/toast';
@@ -65,13 +65,15 @@ export default function ScanTab({ e, papers, setPapers, review }: { e: GradeExam
 
   useEffect(() => { reader.current = makeReader(); return () => reader.current?.close(); }, []);
 
+  const papersNow = useRef(papers); papersNow.current = papers;
   const save = useCallback((r: ScanResult, source: Paper['source']) => {
-    const roster = rosterMap(e); const id = r.id?.complete ? r.id.value : (r.id?.value || '').replace(/\s/g, '');
-    const p: Paper = { id: uid(), at: Date.now(), studentId: id, name: roster.get(id.replace(/\D/g, '')) || '', answers: r.answers, overrides: {}, source, ...scorePaper(e, r.answers, {}) };
-    let replaced: Paper | undefined;
-    setPapers(list => { replaced = id && r.id?.complete ? list.find(x => x.studentId === id) : undefined; return [p, ...list.filter(x => x !== replaced)]; });
-    if (replaced) { const old = replaced; toast.info('Paper replaced', `ID ${id} was scanned before; kept the new one.`); setTimeout(() => toast('Kept the newer scan', { action: { label: 'Undo', run: () => setPapers(l => [old, ...l.filter(x => x.id !== p.id)]) } }), 0); }
-    else if (r.detectedPaper && r.detectedPaper !== e.paper) { toast.info(`Matched ${PAPERS[r.detectedPaper].label} sheet`, 'Auto-adjusted layout to match the printed paper.'); }
+    const p: Paper = { id: uid(), at: Date.now(), studentId: '', name: '', answers: r.answers, overrides: {}, source, ...scorePaper(e, r.answers, {}) };
+    // sheets carry no student ID, so a sheet scanned twice shows up as the very same answers
+    const marks = (a: ScanResult['answers']) => a.map(x => x.marked.join('')).join('|');
+    const same = papersNow.current.find(x => marks(x.answers) === marks(r.answers) && r.answers.some(a => a.marked.length));
+    setPapers(list => [p, ...list]);
+    if (same) toast('Same answers as a paper already scanned', { kind: 'warn', body: `${same.name || 'An earlier paper'} has the very same marks. Scanned twice?`, action: { label: 'Undo', run: () => setPapers(l => l.filter(x => x.id !== p.id)) } });
+    else if (r.detectedPaper && r.detectedPaper !== e.paper) toast.info(`Matched ${PAPERS[r.detectedPaper].label} sheet`, 'Read it with the layout of the paper it was printed on.');
     return p;
   }, [e, setPapers]);
 
@@ -183,8 +185,8 @@ export default function ScanTab({ e, papers, setPapers, review }: { e: GradeExam
               <div className="cam-result" key={last.id}>
                 <div className="score-ring" style={{ '--p': lastScore.total ? Math.round(100 * lastScore.score / lastScore.total) : 0 } as React.CSSProperties}>{lastScore.total ? lastScore.score : '✓'}</div>
                 <div className="stack" style={{ gap: 2, minWidth: 0 }}>
-                  <b style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{last.name || (last.studentId ? `ID ${last.studentId}` : 'No ID read')}</b>
-                  <span className="muted" style={{ fontSize: 12 }}>{lastScore.total ? `${lastScore.score} of ${lastScore.total}` : 'Saved'}{lastScore.flags ? ` · ${lastScore.flags} to check` : ''}</span>
+                  <b style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{last.name || 'Paper saved'}</b>
+                  <span className="muted" style={{ fontSize: 12 }}>{lastScore.total ? `${lastScore.score} of ${lastScore.total}` : 'Saved'}{lastScore.flags ? ` · ${lastScore.flags} to check` : ''} · name it in Review</span>
                 </div>
                 <button className="btn sm" onClick={() => { setOn(false); review(last.id); }}>Review</button>
               </div>

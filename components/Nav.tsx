@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { Exam } from '@phosphor-icons/react';
+import { Exam, Folders } from '@phosphor-icons/react';
 import Icon from '@/components/Icon';
 
 /** Easecan's mark: a tick made of two pointed brush strokes, with three short flicks off its tip, the way a teacher
@@ -52,20 +52,33 @@ function LandingNav() {
   );
 }
 
-/** App navigation; on the landing page, the landing header. */
+const APP_LINKS = [
+  { href: '/grade/', label: 'Exams', icon: Exam, on: (p: string) => p === '/grade/' || p.startsWith('/grade/exam/') },
+  { href: '/grade/records/', label: 'Records', icon: Folders, on: (p: string) => p.startsWith('/grade/records/') },
+];
+
+/** App navigation; on the landing page, the landing header. On a tablet or computer the app's sections sit in the bar
+    at the top, with an exam's own sections (key, sheet, scan, results) in its middle (#nav-sections, filled by the
+    exam page). On a phone they move to a small dock at the bottom, in thumb reach. */
 export default function Nav() {
   const path = usePathname() || '/';
   if (path === '/' || path === '/index.html') return <LandingNav />;
   const cur = path.endsWith('/') ? path : path + '/';
+  const links = (cls: string) => APP_LINKS.map(l => {
+    const on = l.on(cur);
+    return <Link key={l.href} href={l.href} className={cls} aria-current={on ? 'page' : undefined}><Icon i={l.icon} s={cls === 'dock-link' ? 20 : 16} w={on && cls === 'dock-link' ? 'fill' : 'regular'} /><span>{l.label}</span></Link>;
+  });
   return (
-    <nav className="nav" aria-label="Main">
-      <div className="nav-in">
-        <Link href="/" className="brand" aria-label="Easecan home"><Logo h={22} /></Link>
-        <div className="nav-links">
-          <Link href="/grade/" className="nav-link" aria-current={cur.startsWith('/grade/') ? 'page' : undefined}><Icon i={Exam} s={16} /><span>Exams</span></Link>
+    <>
+      <nav className="nav app-nav" aria-label="Main">
+        <div className="nav-in">
+          <Link href="/" className="brand" aria-label="Easecan home"><Logo h={22} /></Link>
+          <div className="nav-links">{links('nav-link')}</div>
+          <div id="nav-sections" className="nav-sections" />
+          <div className="nav-end" />
         </div>
-        <div className="nav-end" />
-      </div>
-    </nav>
+      </nav>
+      <nav className="dock main-dock" aria-label="Main">{links('dock-link')}</nav>
+    </>
   );
 }
