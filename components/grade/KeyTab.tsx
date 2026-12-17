@@ -1,10 +1,9 @@
 'use client';
 /* Answer key: click a choice (or type its letter on a focused row: the row moves on by itself). Keys found in the Word
-   file are filled in and show where they came from. Ctrl/⌘-click, or holding a letter on a touch screen, accepts a second
-   answer. */
+   file are filled in. Ctrl/⌘-click, or holding a letter on a touch screen, accepts a second answer. The choices sit in
+   fixed columns, so A is always under A whatever an item's number of choices. */
 import { useMemo, useRef, useState } from 'react';
-import { ClipboardText, Eraser } from '@phosphor-icons/react';
-import Icon from '@/components/Icon';
+import Ico from '@/components/icons';
 import Panel from './Panel';
 import { GradeExam } from '@/lib/omr/store';
 import { toast } from '@/lib/toast';
@@ -56,51 +55,48 @@ export default function KeyTab({ e, set }: { e: GradeExam; set: (f: (e: GradeExa
     else if (ev.key === 'Backspace' || ev.key === 'Delete') setKey(q.n, []);
   };
   let idx = -1;
+  const most = Math.max(2, ...gradable.map(q => q.choices.length));
+  const left = gradable.length - keyed;
   return (
     <div className="g-panel">
-      <div className="row between k-bar" style={{ marginBottom: 8 }}>
-        <div className="row" style={{ gap: 10 }}>
-          <span className={`badge ${keyed === gradable.length ? 'teal' : 'yellow'}`}>{keyed} of {gradable.length} keyed</span>
-          <span className="muted" style={{ fontSize: 12 }}>
-            <span className="on-fine">Tip: click a row and type its letter. Ctrl-click for two right answers.</span>
-            <span className="on-touch">Tap the right letter. Hold a letter to add a second right answer.</span>
-          </span>
-        </div>
-        <div className="row k-tools">
-          <div className="seg"><button aria-pressed={only === 'all'} onClick={() => setOnly('all')}>All</button><button aria-pressed={only === 'missing'} onClick={() => setOnly('missing')}>Not keyed</button></div>
-          <button className="btn sm" onClick={() => setPasteOpen(true)} aria-haspopup="dialog"><Icon i={ClipboardText} s={14} />Paste key</button>
-          <Panel open={pasteOpen} onClose={() => setPasteOpen(false)} title="Paste the answer key" description={`Numbered, like "1 B 2 C", or the letters in order, like "BCADA". It fills ${gradable.length} items.`} width={420}
-            footer={<button className="btn teal" onClick={applyPaste} disabled={!paste.trim()}>Set answers</button>}>
-            <textarea className="input" rows={8} style={{ height: 'auto', padding: 10, lineHeight: 1.5 }} placeholder={'1 B  2 C  3 A …\nor  BCADA…'} value={paste} onChange={ev => setPaste(ev.target.value)} />
-          </Panel>
-          <button className="btn sm ghost" disabled={!keyed} onClick={() => { const old = e.key; set(x => ({ ...x, key: {} })); toast('Key cleared', { action: { label: 'Undo', run: () => set(x => ({ ...x, key: old })) } }); }}><Icon i={Eraser} s={14} />Clear</button>
+      <div className="k-bar">
+        <p className="k-status">{left ? <><b className="g-due">{left} not keyed</b> of {gradable.length}</> : <>All {gradable.length} keyed</>}</p>
+        <div className="k-tools">
+          <div className="seg"><button aria-pressed={only === 'all'} onClick={() => setOnly('all')}>All</button><button aria-pressed={only === 'missing'} onClick={() => setOnly('missing')} disabled={!left && only === 'all'}>Not keyed</button></div>
+          <button className="btn sm" onClick={() => setPasteOpen(true)} aria-haspopup="dialog"><Ico n="clipboard" s={17} />Paste key</button>
+          <button className="btn sm ghost icon" disabled={!keyed} aria-label="Clear the key" title="Clear the key" onClick={() => { const old = e.key; set(x => ({ ...x, key: {} })); toast('Key cleared', { action: { label: 'Undo', run: () => set(x => ({ ...x, key: old })) } }); }}><Ico n="eraser" s={18} /></button>
         </div>
       </div>
-      {e.exam.parts.map((p, pi) => {
-        const qs = e.exam.questions.filter(q => q.part === pi);
-        if (!qs.length) return null;
-        return (
-          <div key={pi}>
-            {e.exam.parts.length > 1 && <div className="k-part">{p.title}</div>}
-            {qs.map(q => {
-              const open = q.kind === 'open'; const i = open ? -1 : ++idx; const k = e.key[q.n] || [];
-              if (only === 'missing' && (open || k.length)) return null;
-              return (
-                <div key={q.n} className="k-row" data-open={open} tabIndex={open ? -1 : 0} ref={el => { if (i >= 0) rows.current[i] = el; }} onKeyDown={ev => !open && onKey(ev, i)}>
-                  <span className="k-n">{open ? '–' : sheetNo.get(q.n)}</span>
-                  <span className="k-q" title={q.text}>{q.text || <span className="faint">Question {q.n}</span>}</span>
-                  {open ? <span className="badge grey">Not on sheet</span> : (
-                    <div className="k-opts" role="group" aria-label={`Answer for ${sheetNo.get(q.n)}`}>
-                      {q.choices.map(c => <button key={c.l} className="k-opt" aria-pressed={k.includes(c.l)} title={c.text} tabIndex={-1} {...press(q.n, c.l)}>{c.l}</button>)}
-                    </div>
-                  )}
-                  <span className="k-src">{q.keySrc && k.join() === q.key.join() && <span className="badge cobalt">{q.keySrc}</span>}</span>
-                </div>
-              );
-            })}
-          </div>
-        );
-      })}
+      <Panel open={pasteOpen} onClose={() => setPasteOpen(false)} title="Paste the key" description={'Like "1 B 2 C", or the letters in order.'} width={420}
+        footer={<button className="btn primary" onClick={applyPaste} disabled={!paste.trim()}>Set answers</button>}>
+        <textarea className="input" rows={8} style={{ height: 'auto', padding: 12, lineHeight: 1.55 }} placeholder={'1 B  2 C  3 A …\nor  BCADA…'} value={paste} onChange={ev => setPaste(ev.target.value)} />
+      </Panel>
+      <div className="k-list" style={{ '--n': most } as React.CSSProperties}>
+        {e.exam.parts.map((p, pi) => {
+          const qs = e.exam.questions.filter(q => q.part === pi);
+          if (!qs.length) return null;
+          return (
+            <div key={pi}>
+              {e.exam.parts.length > 1 && <h4 className="k-part">{p.title}</h4>}
+              {qs.map(q => {
+                const open = q.kind === 'open'; const i = open ? -1 : ++idx; const k = e.key[q.n] || [];
+                if (only === 'missing' && (open || k.length)) return null;
+                return (
+                  <div key={q.n} className="k-row" data-open={open} tabIndex={open ? -1 : 0} ref={el => { if (i >= 0) rows.current[i] = el; }} onKeyDown={ev => !open && onKey(ev, i)}>
+                    <span className="k-n">{open ? '' : sheetNo.get(q.n)}</span>
+                    <span className="k-q" title={q.text}>{q.text || <span className="faint">Item {q.n}</span>}</span>
+                    {open ? <span className="k-off">Written</span> : (
+                      <div className="k-opts" role="group" aria-label={`Answer for ${sheetNo.get(q.n)}`} title="Ctrl-click or hold for a second right answer">
+                        {q.choices.map(c => <button key={c.l} className="k-opt" aria-pressed={k.includes(c.l)} title={c.text} tabIndex={-1} {...press(q.n, c.l)}>{c.l}</button>)}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

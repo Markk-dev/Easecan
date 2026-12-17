@@ -4,11 +4,10 @@
    go on one page with light cut lines; the preview shows one sheet, or the printed page. */
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowsOut, CheckCircle, File, Printer, Rows, Warning } from '@phosphor-icons/react';
-import Icon from '@/components/Icon';
+import Ico from '@/components/icons';
 import Panel from './Panel';
 import { GradeExam, layoutOf } from '@/lib/omr/store';
-import { PaperId, PAPERS, PITCH_MIN, sheetSvg, SheetLayout, stockOf, STOCKS } from '@/lib/omr/sheet';
+import { PaperId, PAPERS, sheetSvg, SheetLayout, stockOf, STOCKS } from '@/lib/omr/sheet';
 
 const mm = (v: number) => v.toFixed(1).replace(/\.0$/, '');
 
@@ -57,14 +56,14 @@ export default function SheetTab({ e, set }: { e: GradeExam; set: (f: (e: GradeE
   const bubble = L.pitch * 0.72;
   const tooSmall = L.fit === 'too-small';
 
+  const better = stock.cuts.find(c => fits[c.paper].fit === 'ok');
   return (
     <div className="g-panel s-grid">
-      <div className="card stack s-form" style={{ gap: 18 }}>
+      <div className="s-form">
         <div className="field">Paper
           <div className="seg s-seg">
             {STOCKS.map(st => <button key={st.id} aria-pressed={stock.id === st.id} onClick={() => pickStock(st.id)} title={st.hint}>{st.label}</button>)}
           </div>
-          <span className="faint">{stock.hint}</span>
         </div>
         <div className="field">Size
           <div className="seg s-seg">
@@ -72,41 +71,34 @@ export default function SheetTab({ e, set }: { e: GradeExam; set: (f: (e: GradeE
               const f = fits[c.paper]; const off = f.fit === 'too-small';
               return (
                 <button key={c.paper} aria-pressed={e.paper === c.paper} disabled={off && e.paper !== c.paper} onClick={() => patch({ paper: c.paper })}
-                  title={off ? `${nQ} questions do not fit: bubbles would be ${mm(f.pitch * 0.72)} mm` : `${PAPERS[c.paper].hint}; bubbles ${mm(f.pitch * 0.72)} mm`}>
-                  {c.label}{c.label !== 'Whole' && <small>{PAPERS[c.paper].page.cols * PAPERS[c.paper].page.rows}/page</small>}
-                </button>
+                  title={off ? `Too small for ${nQ} items` : `${PAPERS[c.paper].hint}; bubbles ${mm(f.pitch * 0.72)} mm`}>{c.label}</button>
               );
             })}
           </div>
-          {stock.cuts.some(c => fits[c.paper].fit === 'too-small') && (
-            <span className="faint">{stock.cuts.filter(c => fits[c.paper].fit === 'too-small').map(c => c.label).join(' and ')} cannot hold {nQ} questions with bubbles big enough to read reliably.</span>
-          )}
         </div>
-        <div className={`s-fit s-fit-${L.fit}`}>
-          <Icon i={L.fit === 'ok' ? CheckCircle : Warning} s={16} w="fill" />
-          <span>{L.fit === 'ok' ? <>Bubbles are {mm(bubble)} mm: they read from 30 to 60 cm.</>
-            : L.fit === 'small' ? <>Bubbles are {mm(bubble)} mm. They read, but hold the phone about 30 to 40 cm away; {stock.cuts.find(c => fits[c.paper].fit === 'ok') ? `${stock.cuts.find(c => fits[c.paper].fit === 'ok')!.label.toLowerCase()} gives bigger ones` : 'a bigger paper gives bigger ones'}.</>
-            : <>Too many questions for this size: bubbles would be {mm(bubble)} mm, under the {mm(PITCH_MIN * 0.72)} mm that reads reliably. Pick a bigger size to print.</>}</span>
-        </div>
+        <p className="s-fit" data-fit={L.fit}>
+          <Ico n={L.fit === 'ok' ? 'check' : 'warn'} s={18} />
+          <span>{L.fit === 'ok' ? `${mm(bubble)} mm bubbles. Reads from 30 to 60 cm.`
+            : L.fit === 'small' ? `${mm(bubble)} mm bubbles. Scan from 30 to 40 cm${better ? `, or print ${better.label === 'Whole' ? 'a whole sheet' : better.label}` : ''}.`
+            : `Too small for ${nQ} items. Pick a bigger size.`}</span>
+        </p>
         <label className="field">Title<input className="input" value={e.title} onChange={ev => patch({ title: ev.target.value })} /></label>
-        <label className="field">Line under the title<input className="input" value={e.subtitle} onChange={ev => patch({ subtitle: ev.target.value })} placeholder="Course · Section · Term" /></label>
-        <div className="row s-print" style={{ gap: 10, alignItems: 'flex-end' }}>
-          <label className="field" style={{ flex: 1 }}>Sheets to print<input className="input" type="number" inputMode="numeric" min={1} max={400} value={copies} onChange={ev => setCopies(Math.max(1, Math.min(400, +ev.target.value || 1)))} /></label>
-          <button className="btn teal" onClick={() => setPrinting(true)} disabled={tooSmall}><Icon i={Printer} s={16} />Print {pages} page{pages > 1 ? 's' : ''}</button>
+        <label className="field">Second line<input className="input" value={e.subtitle} onChange={ev => patch({ subtitle: ev.target.value })} placeholder="Course · Section · Term" /></label>
+        <div className="s-print">
+          <label className="field">Sheets<input className="input" type="number" inputMode="numeric" min={1} max={400} value={copies} onChange={ev => setCopies(Math.max(1, Math.min(400, +ev.target.value || 1)))} /></label>
+          <button className="btn primary" onClick={() => setPrinting(true)} disabled={tooSmall}><Ico n="printer" s={19} />Print {pages} page{pages > 1 ? 's' : ''}</button>
         </div>
-        <span className="faint" style={{ fontSize: 12 }}>{per > 1 ? `${per} sheets per ${stock.label.toLowerCase()} page, with cut lines.` : 'One sheet per page.'} Print at 100% (actual size). Cutting a little off an edge is fine: any two of the eight black marks are enough. Students write their name on the sheet.</span>
+        <p className="s-foot">{per > 1 ? `${per} to a page, with cut lines. ` : ''}Print at 100%.</p>
       </div>
 
       <div className="s-preview">
         <div className="s-preview-bar">
           <div className="seg" role="tablist" aria-label="Preview">
-            <button role="tab" aria-pressed={view === 'sheet'} aria-selected={view === 'sheet'} onClick={() => setView('sheet')}><Icon i={File} s={14} />Sheet</button>
-            <button role="tab" aria-pressed={view === 'page'} aria-selected={view === 'page'} onClick={() => setView('page')} disabled={per === 1}><Icon i={Rows} s={14} />Printed page</button>
+            <button role="tab" aria-pressed={view === 'sheet'} aria-selected={view === 'sheet'} onClick={() => setView('sheet')}>Sheet</button>
+            <button role="tab" aria-pressed={view === 'page'} aria-selected={view === 'page'} onClick={() => setView('page')} disabled={per === 1}>Page</button>
           </div>
-          <button className="btn ghost sm" onClick={() => setBig(true)}><Icon i={ArrowsOut} s={14} />Enlarge</button>
-        </div>
-        <div className="s-facts">
-          <span>{nQ} items</span><span>A–{'ABCDEFGH'[nC - 1]}</span><span>{PAPERS[e.paper].label}, {mm(L.w)} × {mm(L.h)} mm</span><span>bubbles {mm(bubble)} mm</span>
+          <span className="s-size">{PAPERS[e.paper].label} · {nQ} items, A–{'ABCDEFGH'[nC - 1]}</span>
+          <button className="btn ghost icon sm" onClick={() => setBig(true)} aria-label="Enlarge" title="Enlarge"><Ico n="expand" s={18} /></button>
         </div>
         <div className="s-stage" data-view={view}>
           {view === 'page' && per > 1
@@ -115,7 +107,7 @@ export default function SheetTab({ e, set }: { e: GradeExam; set: (f: (e: GradeE
         </div>
       </div>
 
-      <Panel open={big} onClose={() => setBig(false)} title={`${PAPERS[e.paper].label} sheet`} description={`${nQ} items · bubbles ${mm(bubble)} mm`} width={860}>
+      <Panel open={big} onClose={() => setBig(false)} title={PAPERS[e.paper].label} width={860}>
         <div className="s-paper s-paper-big" style={{ aspectRatio: `${L.w} / ${L.h}` }} dangerouslySetInnerHTML={{ __html: svg }} />
       </Panel>
 

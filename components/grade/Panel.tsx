@@ -3,8 +3,7 @@
    slides up from the bottom on a phone, where a thumb can swipe it away, and in from the right on a wider screen, so
    the list behind it stays in view. Built on reUI's drawer (Base UI), in Easecan's colours. */
 import { useEffect, useState } from 'react';
-import { X } from '@phosphor-icons/react';
-import Icon from '@/components/Icon';
+import Ico from '@/components/icons';
 import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerTitle } from '@/components/ui/drawer';
 
 /** true on a phone-sized screen (the grader's single breakpoint) */
@@ -34,7 +33,7 @@ export default function Panel({ open, onClose, title, description, lead, footer,
               <DrawerTitle className="g-sheet-title">{title}</DrawerTitle>
               {description && <DrawerDescription className="g-sheet-desc">{description}</DrawerDescription>}
             </div>
-            <DrawerClose className="btn ghost icon" aria-label="Close"><Icon i={X} s={18} /></DrawerClose>
+            <DrawerClose className="btn ghost icon" aria-label="Close"><Ico n="x" s={18} /></DrawerClose>
           </div>
           <div className="g-sheet-body">{children}</div>
           {footer && <div className="g-sheet-foot">{footer}</div>}

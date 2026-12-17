@@ -1,11 +1,10 @@
 'use client';
-/* Grader home: the teacher's exams, in folders they name (a school year, a term, a class). Bring in an exam (.docx) or
-   set one up by hand, then open it to key, print, scan and review. */
+/* Exams: the teacher's exams, in folders they name (a school year, a term, a class). Add an exam from its Word file
+   (drop it anywhere on the page) or set a blank one up by hand, then open it to key, print, scan and review. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { CaretDown, Exam as ExamIco, FileDoc, FolderSimple, FolderSimpleDashed, PencilSimple, Plus, Trash, UploadSimple } from '@phosphor-icons/react';
-import Icon from '@/components/Icon';
+import Ico from '@/components/icons';
 import { usePersistent } from '@/lib/store';
 import { blankExam, QKind, readExamDocx } from '@/lib/omr/exam';
 import { Folder, GKEYS, GradeExam, newExam, uid } from '@/lib/omr/store';
@@ -83,88 +82,68 @@ export default function GradeHome() {
     open(newExam(blankExam('Untitled exam', parts.filter(p => p.count > 0)), undefined, target));
   };
   const curFolder = folders.find(f => f.id === cur) || null;
+  const day = (t: number) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
   return (
-    <div className="wrap g-page">
-      <div className="g-head">
-        <div>
-          <span className="g-kicker"><Icon i={ExamIco} s={14} w="bold" />Grader</span>
-          <h1>Your exams</h1>
-          <p className="muted" style={{ margin: '6px 0 0', maxWidth: 620 }}>Add the exam you wrote. Easecan reads its questions and choices, makes the answer sheet, then checks the papers through your camera. Keep them in folders by school year, term or class.</p>
+    <div className="wrap g-page" onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true); } }}
+      onDragLeave={e => { if (!e.relatedTarget || !(e.currentTarget as Node).contains(e.relatedTarget as Node)) setOver(false); }}
+      onDrop={e => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files[0]; if (f) importFile(f); }}>
+      <header className="g-top">
+        <h1>Exams</h1>
+        <div className="g-top-acts">
+          <button className="btn ghost" onClick={() => setManual(m => (m ? null : { count: 50, choices: 4, tf: 0 }))} aria-expanded={!!manual}>Blank exam</button>
+          <button className="btn primary" onClick={() => input.current?.click()} aria-busy={busy} disabled={busy}>{!busy && <Ico n="upload" s={18} />}{busy ? 'Reading…' : 'Add exam'}</button>
+          <input ref={input} type="file" hidden accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={e => { const f = e.target.files?.[0]; if (f) importFile(f); e.target.value = ''; }} />
         </div>
-      </div>
+      </header>
 
       <div className="g-lib">
         <aside className="g-folders" aria-label="Folders">
-          <div className="g-folders-head">Folders</div>
           <FolderRows folders={folders} counts={counts} value={cur} onPick={setView} all={exams.length} />
-          <div className="f-sep" />
-          <NewFolder onAdd={name => setView(addFolder(name))} label="Add" />
+          <NewFolder onAdd={name => setView(addFolder(name))} />
         </aside>
 
         <section className="g-lib-main">
           <div className="g-lib-bar">
             <button className="g-folder-btn" onClick={() => setPicking(true)} aria-haspopup="dialog">
-              <Icon i={cur === ALL ? FolderSimpleDashed : FolderSimple} s={18} w={cur === ALL ? 'regular' : 'fill'} />
-              <span>{folderName(folders, cur)}</span><Icon i={CaretDown} s={14} />
+              <Ico n={cur === ALL ? 'stack' : 'folder'} s={18} /><span>{folderName(folders, cur)}</span><Ico n="chevronDown" s={16} />
             </button>
-            <h2 className="g-lib-title">{folderName(folders, cur)} <span className="faint">{shown.length}</span></h2>
-            {curFolder && (
-              <div className="row" style={{ marginLeft: 'auto' }}>
-                <button className="btn ghost sm" onClick={() => setRenaming(curFolder)}><Icon i={PencilSimple} s={14} />Rename</button>
-              </div>
-            )}
-          </div>
-
-          <div className="g-drop" data-over={over} onDragOver={e => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
-            onDrop={e => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files[0]; if (f) importFile(f); }}>
-            <span className="ico"><Icon i={FileDoc} s={24} /></span>
-            <div>
-              <h3>Drop your exam here</h3>
-              <p>A Word file (.docx). Highlighted, bold or underlined choices become the answer key.{target ? ` It goes into ${folderName(folders, target)}.` : ''}</p>
-            </div>
-            <div className="row">
-              <button className="btn ghost" onClick={() => setManual(m => (m ? null : { count: 50, choices: 4, tf: 0 }))}><Icon i={Plus} s={15} />Without a file</button>
-              <button className="btn teal" onClick={() => input.current?.click()} aria-busy={busy} disabled={busy}><Icon i={UploadSimple} s={15} />{busy ? 'Reading…' : 'Choose file'}</button>
-              <input ref={input} type="file" hidden accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={e => { const f = e.target.files?.[0]; if (f) importFile(f); e.target.value = ''; }} />
-            </div>
+            <h2 className="g-lib-title">{folderName(folders, cur)}</h2>
+            <span className="g-lib-count">{shown.length} exam{shown.length === 1 ? '' : 's'}</span>
+            {curFolder && <button className="btn ghost sm g-rename" onClick={() => setRenaming(curFolder)}><Ico n="pencil" s={16} />Rename</button>}
           </div>
 
           {manual && (
             <div className="card g-panel g-manual">
-              <label className="field">Multiple-choice questions<input className="input" type="number" min={1} max={200} value={manual.count} onChange={e => setManual({ ...manual, count: Math.max(0, Math.min(200, +e.target.value || 0)) })} /></label>
+              <label className="field">Questions<input className="input" type="number" min={1} max={200} value={manual.count} onChange={e => setManual({ ...manual, count: Math.max(0, Math.min(200, +e.target.value || 0)) })} /></label>
               <div className="field">Choices<div className="seg">{[3, 4, 5].map(n => <button key={n} aria-pressed={manual.choices === n} onClick={() => setManual({ ...manual, choices: n })}>A–{'ABCDE'[n - 1]}</button>)}</div></div>
               <label className="field">True or false<input className="input" type="number" min={0} max={100} value={manual.tf} onChange={e => setManual({ ...manual, tf: Math.max(0, Math.min(100, +e.target.value || 0)) })} /></label>
-              <button className="btn teal" onClick={startManual} disabled={!manual.count && !manual.tf}>Create</button>
+              <button className="btn primary" onClick={startManual} disabled={!manual.count && !manual.tf}>Create</button>
             </div>
           )}
 
           {ready && !shown.length && (
-            <div className="g-empty">
-              <Icon i={cur === ALL ? ExamIco : FolderSimpleDashed} s={28} />
-              <p>{cur === ALL ? 'Your exams will show here.' : 'No exams in this folder yet. Add one above, or move one here from All exams.'}</p>
-            </div>
+            <button type="button" className="g-drop" data-over={over} onClick={() => input.current?.click()}>
+              <Ico n="doc" s={30} />
+              <b>{cur === ALL ? 'Drop your exam here' : 'Nothing in this folder yet'}</b>
+              <span>A Word file (.docx). Highlighted, bold or underlined choices become the key.</span>
+            </button>
           )}
           <div className="g-list">
             {shown.map((e, i) => {
-              const pct = e.exam.gradable ? Object.keys(e.key).length / e.exam.gradable : 0;
+              const left = e.exam.gradable - Object.keys(e.key).length;
               const f = inFolder(folders, e.folder);
               return (
                 <article key={e.id} className="g-card" style={{ animationDelay: `${i * 40}ms` }}>
                   <h3><Link href={`/grade/exam/?id=${e.id}`}>{e.title}</Link></h3>
-                  <div className="meta">
-                    <span className="badge">{e.exam.gradable} items</span>
-                    <span className="badge">A–{'ABCDEFGH'[Math.max(1, e.exam.maxChoices) - 1]}</span>
-                    <span className={`badge ${pct >= 1 ? 'teal' : pct > 0 ? 'yellow' : 'grey'}`}>{pct >= 1 ? 'Key ready' : `${Math.round(pct * 100)}% keyed`}</span>
+                  {e.subtitle && <p className="g-card-sub">{e.subtitle}</p>}
+                  <div className="g-card-foot">
+                    <span>{e.exam.gradable} items{left > 0 && <> · <b className="g-due">{left} not keyed</b></>}</span>
+                    <span>{cur === ALL && f ? `${folderName(folders, f)} · ` : ''}{day(e.updated)}</span>
                   </div>
-                  <div className="g-mini" aria-hidden><i style={{ width: `${Math.round(pct * 100)}%` }} /></div>
-                  <span className="g-card-foot">
-                    {cur === ALL && f && <span className="g-card-folder"><Icon i={FolderSimple} s={13} />{folderName(folders, f)}</span>}
-                    <span>{e.subtitle || e.fileName || 'Made by hand'} · {new Date(e.updated).toLocaleDateString()}</span>
-                  </span>
                   <div className="g-card-acts">
-                    <button className="btn ghost icon xs" aria-label={`Move ${e.title} to a folder`} title="Move to a folder" onClick={() => setMoving(e)}><Icon i={FolderSimple} s={15} /></button>
-                    <button className="btn ghost icon xs" aria-label={`Remove ${e.title}`} title="Remove" onClick={() => remove(e)}><Icon i={Trash} s={15} /></button>
+                    <button className="btn ghost icon sm" aria-label={`Move ${e.title} to a folder`} title="Move to a folder" onClick={() => setMoving(e)}><Ico n="folder" s={17} /></button>
+                    <button className="btn ghost icon sm" aria-label={`Remove ${e.title}`} title="Remove" onClick={() => remove(e)}><Ico n="trash" s={17} /></button>
                   </div>
                 </article>
               );
@@ -172,11 +151,12 @@ export default function GradeHome() {
           </div>
         </section>
       </div>
+      {over && <div className="g-dropping" aria-hidden><span><Ico n="doc" s={28} />Drop to add this exam</span></div>}
 
-      <FolderPicker open={picking} onClose={() => setPicking(false)} title="Folders" description="Show the exams in one folder, or make a new one."
+      <FolderPicker open={picking} onClose={() => setPicking(false)} title="Folders"
         folders={folders} counts={counts} value={cur} all={exams.length} onAdd={addFolder}
         onPick={id => { setView(id); setPicking(false); }}
-        footer={curFolder ? <button className="btn ghost" onClick={() => { setPicking(false); setRenaming(curFolder); }}><Icon i={PencilSimple} s={15} />Rename or delete {curFolder.name}</button> : undefined} />
+        footer={curFolder ? <button className="btn ghost" onClick={() => { setPicking(false); setRenaming(curFolder); }}><Ico n="pencil" s={17} />Rename {curFolder.name}</button> : undefined} />
       <FolderPicker open={!!moving} onClose={() => setMoving(null)} title="Move to a folder" description={moving ? shortFile(moving.title, 60) : ''}
         folders={folders} counts={counts} value={moving ? inFolder(folders, moving.folder) : LOOSE} onAdd={addFolder}
         onPick={id => moving && move(moving, id)} />
@@ -191,12 +171,12 @@ function RenameFolder({ folder, onClose, onRename, onDelete }: { folder: Folder 
   const [name, setName] = useState('');
   useEffect(() => { if (folder) setName(folder.name); }, [folder]);
   return (
-    <Panel open={!!folder} onClose={onClose} title="Folder" description="Rename it, or delete it. Deleting a folder keeps its exams; they move to no folder." width={400}
-      footer={folder ? <button className="btn ghost danger" onClick={() => onDelete(folder)}><Icon i={Trash} s={15} />Delete folder</button> : undefined}>
+    <Panel open={!!folder} onClose={onClose} title="Folder" description="Deleting it keeps its exams." width={400}
+      footer={folder ? <button className="btn ghost danger" onClick={() => onDelete(folder)}><Ico n="trash" s={17} />Delete folder</button> : undefined}>
       {folder && (
-        <form className="stack" style={{ gap: 10 }} onSubmit={ev => { ev.preventDefault(); const n = name.trim(); if (n) onRename(folder, n); }}>
+        <form className="stack" style={{ gap: 12 }} onSubmit={ev => { ev.preventDefault(); const n = name.trim(); if (n) onRename(folder, n); }}>
           <label className="field">Name<input className="input" value={name} onChange={ev => setName(ev.target.value)} maxLength={60} /></label>
-          <button className="btn teal" type="submit" disabled={!name.trim() || name.trim() === folder.name}>Save name</button>
+          <button className="btn primary" type="submit" disabled={!name.trim() || name.trim() === folder.name}>Save</button>
         </form>
       )}
     </Panel>

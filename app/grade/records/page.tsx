@@ -1,20 +1,24 @@
 'use client';
-/* Records: every exam's results in one place, folder by folder. Download them as one spreadsheet (CSV), or keep a backup
-   file of everything (folders, exams, keys and papers) and restore it on this or another device. Everything stays in
-   this browser until the teacher downloads it. */
+/* Records: the class record of a folder. One row a student, one column an exam, the student's average at the end and
+   the class average at the foot, the way a teacher's record book is kept. Students are matched by the name on their
+   papers, and everyone on an exam's class list shows, so a missing paper shows as a gap. It downloads as one
+   spreadsheet. A backup file of everything (and, later, Google Drive) sits behind the Backup button. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { get, set as idbSet } from 'idb-keyval';
-import { ArrowCounterClockwise, CaretRight, CloudArrowUp, DownloadSimple, FileArrowDown, Folders as FoldersIco } from '@phosphor-icons/react';
-import Icon from '@/components/Icon';
+import Ico from '@/components/icons';
 import { usePersistent } from '@/lib/store';
-import { examStats, Folder, GKEYS, GradeExam, Paper, passPctOf } from '@/lib/omr/store';
+import { examStats, Folder, GKEYS, GradeExam, Paper, rosterNames } from '@/lib/omr/store';
 import { toast } from '@/lib/toast';
-import { ALL, folderName, inFolder, LOOSE } from '@/components/grade/Folders';
+import Panel from '@/components/grade/Panel';
+import { ALL, FolderRows, folderName, inFolder, LOOSE } from '@/components/grade/Folders';
 
 interface Backup { app: 'easecan'; version: 1; at: number; folders: Folder[]; exams: GradeExam[]; papers: Record<string, Paper[]> }
+interface Cell { score: number; total: number; pass: boolean }
+interface Student { key: string; name: string; cells: Record<string, Cell>; named: boolean }
+
+const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const pct = (v: number) => `${Math.round(v * 100)}%`;
-const day = (t: number) => new Date(t).toLocaleDateString();
 function download(name: string, body: string, type: string) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([body], { type })); a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -26,6 +30,8 @@ export default function Records() {
   const [papers, setPapers] = useState<Record<string, Paper[]>>({});
   const [view, setView] = useState<string>(ALL);
   const [reload, setReload] = useState(0);
+  const [picking, setPicking] = useState(false);
+  const [keeping, setKeeping] = useState(false);
   const file = useRef<HTMLInputElement>(null);
 
   useEffect(() => { const v = localStorage.getItem('grade:view'); if (v !== null) setView(v); }, []);
@@ -37,32 +43,52 @@ export default function Records() {
   }, [ready, exams, reload]);
 
   const cur = view === ALL || view === LOOSE || folders.some(f => f.id === view) ? view : ALL;
+  const pick = (id: string) => { setView(id); localStorage.setItem('grade:view', id); setPicking(false); };
   const counts = useMemo(() => { const c: Record<string, number> = {}; exams.forEach(e => { const f = inFolder(folders, e.folder); c[f] = (c[f] || 0) + 1; }); return c; }, [exams, folders]);
-  const list = useMemo(() => exams.filter(e => cur === ALL || inFolder(folders, e.folder) === cur)
-    .map(e => { const ps = papers[e.id] || []; return { e, ps, st: examStats(e, ps), last: ps.reduce((m, p) => Math.max(m, p.at), 0) }; })
-    .sort((a, b) => (b.last || b.e.updated) - (a.last || a.e.updated)), [exams, folders, papers, cur]);
-  const scored = list.filter(r => r.st.total && r.ps.length);
-  const nPapers = list.reduce((s, r) => s + r.ps.length, 0);
-  const nScored = scored.reduce((s, r) => s + r.ps.length, 0);
-  const avg = nScored ? scored.reduce((s, r) => s + (r.st.avg / r.st.total) * r.ps.length, 0) / nScored : 0;
-  const passed = scored.reduce((s, r) => s + r.st.passed, 0);
+
+  // the record: exams in the order they were made, students by name
+  const rec = useMemo(() => {
+    const cols = exams.filter(e => cur === ALL || inFolder(folders, e.folder) === cur).sort((a, b) => a.created - b.created)
+      .map(e => ({ e, st: examStats(e, papers[e.id] || []) }));
+    const people = new Map<string, Student>(); const loose: Student[] = [];
+    const person = (name: string) => {
+      const k = norm(name); let s = people.get(k);
+      if (!s) { s = { key: k, name: name.trim(), cells: {}, named: true }; people.set(k, s); }
+      return s;
+    };
+    cols.forEach(({ e, st }) => {
+      rosterNames(e).forEach(person);
+      st.scored.forEach(r => {
+        const cell = { score: r.score, total: r.total, pass: r.total > 0 && r.score >= st.mark };
+        if (norm(r.p.name)) person(r.p.name).cells[e.id] = cell;
+        else loose.push({ key: r.p.id, name: 'No name', cells: { [e.id]: cell }, named: false });
+      });
+    });
+    const rows = [...[...people.values()].sort((a, b) => a.name.localeCompare(b.name)), ...loose];
+    const mean = (s: Student) => { const c = Object.values(s.cells).filter(x => x.total); return c.length ? c.reduce((t, x) => t + x.score / x.total, 0) / c.length : null; };
+    const all = cols.flatMap(({ st }) => (st.total ? st.scored : []));
+    return {
+      cols, rows: rows.map(s => ({ ...s, avg: mean(s) })),
+      papers: cols.reduce((t, c) => t + c.st.scored.length, 0),
+      avg: all.length ? all.reduce((t, r) => t + r.score / r.total, 0) / all.length : null,
+      passed: cols.reduce((t, c) => t + c.st.passed, 0), scored: all.length,
+    };
+  }, [exams, folders, papers, cur]);
 
   const csv = () => {
-    const head = ['Folder', 'Exam', 'Student', 'Score', 'Out of', 'Percent', 'Result', 'Pass mark', 'Scanned'];
-    const rows = list.flatMap(r => r.st.scored.map(s => [
-      folderName(folders, inFolder(folders, r.e.folder)), r.e.title, s.p.name, s.score, s.total,
-      s.total ? (100 * s.score / s.total).toFixed(1) : '', s.total ? (s.score >= r.st.mark ? 'Passed' : 'Failed') : '', s.total ? `${r.st.mark} (${passPctOf(r.e)}%)` : '', day(s.p.at),
-    ]));
-    if (!rows.length) { toast.warn('No papers to put in it', 'Scan some papers first.'); return; }
-    const body = [head, ...rows].map(l => l.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
-    download(`Easecan records - ${folderName(folders, cur).replace(/[^\w\- ]+/g, '').trim() || 'all'}.csv`, '﻿' + body, 'text/csv');
+    if (!rec.papers) { toast.warn('Nothing to download yet', 'Scan some papers first.'); return; }
+    const head = ['Student', ...rec.cols.map(c => `${c.e.title} (of ${c.st.total})`), 'Average %'];
+    const body = rec.rows.map(s => [s.name, ...rec.cols.map(c => s.cells[c.e.id]?.score ?? ''), s.avg === null ? '' : (s.avg * 100).toFixed(1)]);
+    const foot = ['Class average', ...rec.cols.map(c => (c.st.scored.length && c.st.total ? c.st.avg.toFixed(1) : '')), rec.avg === null ? '' : (rec.avg * 100).toFixed(1)];
+    const text = [head, ...body, foot].map(l => l.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+    download(`Class record - ${folderName(folders, cur).replace(/[^\w\- ]+/g, '').trim() || 'all'}.csv`, '﻿' + text, 'text/csv');
   };
   const backup = async () => {
     const all: Record<string, Paper[]> = {};
     for (const e of exams) all[e.id] = ((await get(GKEYS.papers(e.id))) as Paper[]) || [];
     const b: Backup = { app: 'easecan', version: 1, at: Date.now(), folders, exams, papers: all };
     download(`Easecan backup ${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(b), 'application/json');
-    toast.success('Backup downloaded', `${exams.length} exam${exams.length === 1 ? '' : 's'} and ${Object.values(all).reduce((s, l) => s + l.length, 0)} papers. Keep the file somewhere safe, such as your Drive.`);
+    toast.success('Backup downloaded', `${exams.length} exam${exams.length === 1 ? '' : 's'}, ${Object.values(all).reduce((s, l) => s + l.length, 0)} papers`);
   };
   const restore = async (f: File) => {
     try {
@@ -80,74 +106,87 @@ export default function Records() {
       const fIds = new Set(folders.map(x => x.id));
       setFolders(l => [...l, ...(b.folders || []).filter(x => !fIds.has(x.id))]);
       setExams([...byId.values()]);
-      setReload(n => n + 1);
-      toast.success('Backup restored', `${newExams} new exam${newExams === 1 ? '' : 's'} and ${newPapers} new paper${newPapers === 1 ? '' : 's'}. Nothing already here was removed.`);
+      setReload(n => n + 1); setKeeping(false);
+      toast.success('Backup restored', `${newExams} new exam${newExams === 1 ? '' : 's'}, ${newPapers} new paper${newPapers === 1 ? '' : 's'}`);
     } catch (err) { toast.error('Could not restore', (err as Error).message); }
   };
 
+  const fName = folderName(folders, cur);
   return (
     <div className="wrap g-page">
-      <div className="g-head">
-        <div>
-          <span className="g-kicker"><Icon i={FoldersIco} s={14} w="bold" />Records</span>
-          <h1>Class records</h1>
-          <p className="muted" style={{ margin: '6px 0 0', maxWidth: 640 }}>Every exam&apos;s results in one place. Pick a folder, then download its records as one spreadsheet, or keep a backup file of everything.</p>
+      <header className="g-top">
+        <h1>Records</h1>
+        <div className="g-top-acts">
+          <button className="btn ghost" onClick={() => setKeeping(true)}><Ico n="stack" s={18} />Backup</button>
+          <button className="btn" onClick={csv}><Ico n="download" s={18} />Download</button>
         </div>
+      </header>
+
+      <div className="rec-bar">
+        <button className="rec-folder" onClick={() => setPicking(true)} aria-haspopup="dialog">
+          <Ico n={cur === ALL ? 'stack' : 'folder'} s={19} /><span>{fName}</span><Ico n="chevronDown" s={16} />
+        </button>
+        {rec.cols.length > 0 && (
+          <dl className="rec-facts">
+            <div><dt>Students</dt><dd>{rec.rows.length}</dd></div>
+            <div><dt>Exams</dt><dd>{rec.cols.length}</dd></div>
+            <div><dt>Average</dt><dd>{rec.avg === null ? '–' : pct(rec.avg)}</dd></div>
+            <div><dt>Passed</dt><dd>{rec.scored ? <>{rec.passed}<small> of {rec.scored}</small></> : '–'}</dd></div>
+          </dl>
+        )}
       </div>
 
-      <div className="rec-chips" role="tablist" aria-label="Folder">
-        {[ALL, ...folders.map(f => f.id), ...(counts[LOOSE] ? [LOOSE] : [])].map(id => (
-          <button key={id || 'loose'} role="tab" className="chip" aria-selected={cur === id} aria-pressed={cur === id} onClick={() => { setView(id); localStorage.setItem('grade:view', id); }}>
-            {folderName(folders, id)} <span className="faint">{id === ALL ? exams.length : counts[id] || 0}</span>
-          </button>
-        ))}
-      </div>
-
-      <div className="r-stats">
-        <div className="r-stat"><span className="r-k">Exams</span><b>{list.length}</b><span className="r-sub">in {folderName(folders, cur).toLowerCase() === 'all exams' ? 'all folders' : folderName(folders, cur)}</span></div>
-        <div className="r-stat"><span className="r-k">Papers</span><b>{nPapers}</b><span className="r-sub">scanned</span></div>
-        <div className="r-stat"><span className="r-k">Average</span><b>{nScored ? pct(avg) : '–'}</b><span className="r-sub">of the items, across exams</span></div>
-        <div className="r-stat"><span className="r-k">Passed</span><b>{nScored ? passed : '–'}<small>{nScored ? ` / ${nScored}` : ''}</small></b><span className="r-sub">{nScored ? `${pct(passed / nScored)} of the papers` : 'no scored papers yet'}</span></div>
-      </div>
-
-      <div className="r-bar">
-        <h3>Exams</h3>
-        <div className="row" style={{ marginLeft: 'auto' }}>
-          <button className="btn sm" onClick={csv}><Icon i={DownloadSimple} s={14} />Records (CSV)</button>
-        </div>
-      </div>
-      {ready && !list.length ? (
-        <div className="g-empty card"><Icon i={FoldersIco} s={28} /><p>No exams here yet.</p></div>
+      {ready && !rec.cols.length ? (
+        <div className="g-empty"><Ico n="records" s={30} /><p>No exams in {cur === ALL ? 'Easecan' : fName} yet.</p></div>
+      ) : !rec.rows.length ? (
+        <div className="g-empty"><Ico n="users" s={30} /><p>Students show here once papers are scanned.</p></div>
       ) : (
-        <div className="r-list card rec-list" role="list">
-          <div className="r-row r-head" aria-hidden><span>Exam</span><span>Papers</span><span>Average</span><span>Passed</span></div>
-          {list.map(({ e, ps, st, last }) => (
-            <Link key={e.id} href={`/grade/exam/?id=${e.id}`} className="r-row" role="listitem">
-              <span className="r-name"><b>{e.title}</b><span className="faint">{cur === ALL && inFolder(folders, e.folder) ? `${folderName(folders, inFolder(folders, e.folder))} · ` : ''}{last ? `last scan ${day(last)}` : 'no papers yet'}</span></span>
-              <span className="r-score"><b>{ps.length}</b><span className="r-unit"> paper{ps.length === 1 ? '' : 's'}</span></span>
-              <span className="r-score">{st.total && ps.length ? <><b>{st.avg.toFixed(1)}</b><span className="faint"> / {st.total}</span></> : <span className="faint">–</span>}</span>
-              <span className="r-res">{st.total && ps.length ? <><i data-pass={st.passed >= st.failed} />{st.passed} of {ps.length}<span className="r-unit"> passed</span></> : <span className="faint">–</span>}</span>
-              <Icon i={CaretRight} s={14} className="r-go" />
-            </Link>
-          ))}
+        <div className="rec-scroll">
+          <table className="rec-table">
+            <thead>
+              <tr>
+                <th scope="col" className="rec-who">Student</th>
+                {rec.cols.map(({ e, st }) => (
+                  <th key={e.id} scope="col"><Link href={`/grade/exam/?id=${e.id}`} title={e.title}><span className="rec-ex">{e.title}</span><span className="rec-of">{st.total ? `of ${st.total}` : 'no key'}</span></Link></th>
+                ))}
+                <th scope="col" className="rec-avg">Average</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rec.rows.map(s => (
+                <tr key={s.key} data-named={s.named}>
+                  <th scope="row" className="rec-who">{s.name}</th>
+                  {rec.cols.map(({ e }) => {
+                    const c = s.cells[e.id];
+                    return <td key={e.id} data-fail={c ? c.total > 0 && !c.pass : undefined} title={c && c.total ? (c.pass ? 'Passed' : 'Below the pass mark') : undefined}>{c ? (c.total ? c.score : '·') : <span className="rec-gap">–</span>}</td>;
+                  })}
+                  <td className="rec-avg">{s.avg === null ? <span className="rec-gap">–</span> : pct(s.avg)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <th scope="row" className="rec-who">Class average</th>
+                {rec.cols.map(({ e, st }) => <td key={e.id}>{st.scored.length && st.total ? st.avg.toFixed(1) : <span className="rec-gap">–</span>}</td>)}
+                <td className="rec-avg">{rec.avg === null ? '–' : pct(rec.avg)}</td>
+              </tr>
+            </tfoot>
+          </table>
         </div>
       )}
+      {rec.rows.length > 0 && <p className="rec-key"><i aria-hidden />Below the pass mark</p>}
 
-      <div className="rec-keep">
-        <div className="card rec-card">
-          <h3><Icon i={FileArrowDown} s={18} />Backup file</h3>
-          <p className="muted">Everything on this device in one file: folders, exams, keys and every scanned paper. Restore it here or on another device; nothing already here is removed.</p>
-          <div className="row">
-            <button className="btn teal" onClick={backup}><Icon i={DownloadSimple} s={15} />Download backup</button>
-            <button className="btn ghost" onClick={() => file.current?.click()}><Icon i={ArrowCounterClockwise} s={15} />Restore a backup</button>
-            <input ref={file} type="file" hidden accept=".json,application/json" onChange={ev => { const f = ev.target.files?.[0]; if (f) restore(f); ev.target.value = ''; }} />
-          </div>
+      <Panel open={picking} onClose={() => setPicking(false)} title="Folder" width={400}>
+        <FolderRows folders={folders} counts={counts} value={cur} onPick={pick} all={exams.length} />
+      </Panel>
+      <Panel open={keeping} onClose={() => setKeeping(false)} title="Backup" description="Every folder, exam, key and paper on this device, in one file." width={420}>
+        <div className="rec-keep">
+          <button className="btn primary" onClick={backup}><Ico n="download" s={18} />Download backup</button>
+          <button className="btn" onClick={() => file.current?.click()}><Ico n="undo" s={18} />Restore from a file</button>
+          <input ref={file} type="file" hidden accept=".json,application/json" onChange={ev => { const f = ev.target.files?.[0]; if (f) restore(f); ev.target.value = ''; }} />
+          <p className="rec-soon"><Ico n="cloud" s={18} />Saving to Google Drive is coming.</p>
         </div>
-        <div className="card rec-card rec-soon">
-          <h3><Icon i={CloudArrowUp} s={18} />Google Drive <span className="badge grey">Planned</span></h3>
-          <p className="muted">Saving records and backups straight to a Drive folder is planned. Until then, download a backup and put it in your Drive.</p>
-        </div>
-      </div>
+      </Panel>
     </div>
   );
 }

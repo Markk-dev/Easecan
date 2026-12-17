@@ -2,8 +2,7 @@
 /* Scanning. The camera reads continuously in a worker; a paper is saved when two reads in a row agree (so a moving or
    blurred frame never counts), then the scanner waits for the next paper. Photos can be added instead of the camera. */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, Images, Lightning, X } from '@phosphor-icons/react';
-import Icon from '@/components/Icon';
+import Ico from '@/components/icons';
 import { GradeExam, layoutOf, Paper, scorePaper, uid } from '@/lib/omr/store';
 import type { ScanResult } from '@/lib/omr/scan';
 import { PAPERS, SheetLayout } from '@/lib/omr/sheet';
@@ -50,7 +49,7 @@ async function decodeBitmap(f: File): Promise<ImageBitmap> {
   }
 }
 
-export default function ScanTab({ e, papers, setPapers, review }: { e: GradeExam; papers: Paper[]; setPapers: (f: (p: Paper[]) => Paper[]) => void; review: (id: string) => void }) {
+export default function ScanTab({ e, papers, setPapers, review, toResults }: { e: GradeExam; papers: Paper[]; setPapers: (f: (p: Paper[]) => Paper[]) => void; review: (id: string) => void; toResults: () => void }) {
   const [on, setOn] = useState(false);
   const [status, setStatus] = useState<{ state: 'look' | 'near' | 'lock' | 'done'; text: string }>({ state: 'look', text: 'Starting camera…' });
   const [last, setLast] = useState<Paper | null>(null);
@@ -156,26 +155,25 @@ export default function ScanTab({ e, papers, setPapers, review }: { e: GradeExam
 
   return (
     <div className="g-panel">
-      <div className="g-drop">
-        <span className="ico"><Icon i={Camera} s={24} /></span>
-        <div>
-          <h3>Scan with the camera</h3>
-          <p>Hold the phone 30 to 60 cm above one sheet at a time, the whole sheet in view; it saves by itself and beeps. Good light helps.{!keyed && ' Set the answer key first to see scores.'}</p>
+      <div className="sc-hero">
+        <div className="sc-art" aria-hidden><Ico n="scan" s={44} /></div>
+        <h2>Scan papers</h2>
+        <p>One sheet at a time, 30 to 60 cm away. It saves on its own.</p>
+        <div className="sc-acts">
+          <button className="btn primary lg" onClick={() => { setLast(null); saved.current = ''; setOn(true); }}><Ico n="camera" s={20} />Open camera</button>
+          <label className="btn lg" aria-busy={busyFiles > 0}>{!busyFiles && <Ico n="photos" s={20} />}{busyFiles ? `Reading ${busyFiles}…` : 'Add photos'}<input type="file" accept="image/*" multiple hidden onChange={ev => { if (ev.target.files) addPhotos(ev.target.files); ev.target.value = ''; }} /></label>
         </div>
-        <div className="row">
-          <label className="btn ghost" aria-busy={busyFiles > 0}><Icon i={Images} s={15} />{busyFiles ? `Reading ${busyFiles}…` : 'Add photos'}<input type="file" accept="image/*" multiple hidden onChange={ev => { if (ev.target.files) addPhotos(ev.target.files); ev.target.value = ''; }} /></label>
-          <button className="btn teal" onClick={() => { setLast(null); saved.current = ''; setOn(true); }}><Icon i={Camera} s={15} />Open camera</button>
-        </div>
+        {!keyed && <p className="sc-note"><Ico n="warn" s={16} />Set the key first to see scores.</p>}
+        {papers.length > 0 && <button className="link sc-count" onClick={toResults}>{papers.length} paper{papers.length > 1 ? 's' : ''} scanned</button>}
       </div>
-      {papers.length > 0 && <p className="muted" style={{ fontSize: 13, marginTop: 14 }}>{papers.length} paper{papers.length > 1 ? 's' : ''} so far. See them in Results.</p>}
 
       {on && (
         <div className="cam" role="dialog" aria-label="Scanner">
           <div className="cam-top">
             <span className="cam-pill" data-state={status.state} aria-live="polite"><i />{status.text}</span>
             <div className="row">
-              {torch !== null && <button className="btn ghost icon" aria-pressed={torch} aria-label="Light" onClick={() => { setTrack({ torch: !torch }); setTorch(!torch); }}><Icon i={Lightning} s={18} w={torch ? 'fill' : 'regular'} /></button>}
-              <button className="btn ghost icon" onClick={() => setOn(false)} aria-label="Close scanner"><Icon i={X} s={20} /></button>
+              {torch !== null && <button className="btn ghost icon" aria-pressed={torch} aria-label="Light" onClick={() => { setTrack({ torch: !torch }); setTorch(!torch); }}><Ico n="bolt" s={20} /></button>}
+              <button className="btn ghost icon" onClick={() => setOn(false)} aria-label="Close scanner"><Ico n="x" s={20} /></button>
             </div>
           </div>
           <div className="cam-stage">
@@ -183,10 +181,10 @@ export default function ScanTab({ e, papers, setPapers, review }: { e: GradeExam
             <canvas ref={overlay} />
             {last && lastScore && (
               <div className="cam-result" key={last.id}>
-                <div className="score-ring" style={{ '--p': lastScore.total ? Math.round(100 * lastScore.score / lastScore.total) : 0 } as React.CSSProperties}>{lastScore.total ? lastScore.score : '✓'}</div>
+                <div className="score-ring" data-pass={!lastScore.total || lastScore.score >= Math.ceil(((e.passPct ?? 75) / 100) * lastScore.total - 1e-9)} style={{ '--p': lastScore.total ? Math.round(100 * lastScore.score / lastScore.total) : 0 } as React.CSSProperties}>{lastScore.total ? lastScore.score : <Ico n="check" s={22} />}</div>
                 <div className="stack" style={{ gap: 2, minWidth: 0 }}>
                   <b style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{last.name || 'Paper saved'}</b>
-                  <span className="muted" style={{ fontSize: 12 }}>{lastScore.total ? `${lastScore.score} of ${lastScore.total}` : 'Saved'}{lastScore.flags ? ` · ${lastScore.flags} to check` : ''} · name it in Review</span>
+                  <span className="muted" style={{ fontSize: 12 }}>{lastScore.total ? `${lastScore.score} of ${lastScore.total}` : 'Saved'}{lastScore.flags ? ` · ${lastScore.flags} to check` : ''}</span>
                 </div>
                 <button className="btn sm" onClick={() => { setOn(false); review(last.id); }}>Review</button>
               </div>
