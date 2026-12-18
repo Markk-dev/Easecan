@@ -178,8 +178,8 @@ html, body { margin: 0; padding: 0; width: 100%; background: #fff; font-size: 0;
         </div>
         <p className="s-fit" data-fit={L.fit}>
           <Ico n={L.fit === 'ok' ? 'check' : 'warn'} s={18} />
-          <span>{L.fit === 'ok' ? `${mm(bubble)} mm bubbles. Reads from 30 to 60 cm.`
-            : L.fit === 'small' ? `${mm(bubble)} mm bubbles. Scan from 30 to 40 cm${better ? `, or print ${better.label === 'Whole' ? 'a whole sheet' : better.label}` : ''}.`
+          <span>{L.fit === 'ok' ? `${mm(bubble)} mm bubbles, easy for a phone to read.`
+            : L.fit === 'small' ? `${mm(bubble)} mm bubbles. Scan up close${better ? `, or print ${better.label === 'Whole' ? 'a whole sheet' : better.label}` : ''}.`
             : `Too small for ${nQ} items. Pick a bigger size.`}</span>
         </p>
         <LimitField label="Header" value={e.title} max={HEAD_MAX} onChange={title => patch({ title })} />

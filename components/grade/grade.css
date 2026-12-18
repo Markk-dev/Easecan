@@ -309,15 +309,20 @@ textarea.input { padding: 10px 12px; border-radius: 12px; background: #fffdf8; f
 .cam-guides { position: absolute; inset: 0; pointer-events: none; transition: opacity .25s; }
 .cam[data-phase=start] .cam-guides, .cam:is([data-phase=read], [data-phase=partial], [data-phase=got]) .cam-guides { opacity: 0; }
 .cam-guides i { position: absolute; left: 0; top: 0; width: 30px; height: 30px; margin: -2px 0 0 -2px; border: 3px solid rgba(255, 255, 255, .45); border-right: 0; border-bottom: 0;
-  border-top-left-radius: 10px; transform-origin: 2px 2px; transition: transform .17s linear, border-color .25s; }
+  border-top-left-radius: 10px; transform-origin: 2px 2px; transition: border-color .25s; } /* moved every frame by the scanner, eased there */
+/* the paper's outline, on its own edges, the way a document scanner draws it */
+.cam-guides svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.cam-guides path { fill: color-mix(in srgb, var(--brand) 14%, transparent); stroke: var(--brand); stroke-width: 2.5; stroke-linejoin: round; opacity: 0; transition: opacity .2s, fill .25s; }
+.cam-guides[data-found=true] path { opacity: 1; }
+.cam-guides[data-steady] path { fill: color-mix(in srgb, var(--brand) 26%, transparent); }
 .cam-guides[data-found=true] i { border-color: var(--brand); }
 .cam-guides[data-steady] i { border-width: 4px; }
 .cam-thumb { position: absolute; z-index: 3; opacity: 0; border-radius: 4px; box-shadow: 0 24px 56px -20px rgba(0, 0, 0, .8); pointer-events: none; will-change: transform, opacity; }
 
 /* the island: a dark pill that says what to do, which opens into a small card when a paper arrives */
 .isl { position: absolute; z-index: 5; left: 50%; top: max(12px, env(safe-area-inset-top)); translate: -50% 0; width: fit-content; max-width: calc(100% - 128px); min-height: 44px;
-  display: grid; border-radius: 22px; background: rgba(14, 13, 12, .9); color: #fff; box-shadow: 0 0 0 1px rgba(255, 255, 255, .09), 0 14px 34px -14px rgba(0, 0, 0, .7);
-  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); transition: width .5s var(--ease-spring), max-width .5s var(--ease-spring), translate .5s var(--ease-spring), border-radius .45s var(--ease-io); }
+  display: grid; border-radius: 22px; background: rgba(14, 13, 12, .94); color: #fff; box-shadow: 0 0 0 1px rgba(255, 255, 255, .09), 0 14px 34px -14px rgba(0, 0, 0, .7);
+  transition: width .5s var(--ease-spring), max-width .5s var(--ease-spring), translate .5s var(--ease-spring), border-radius .45s var(--ease-io); }
 .isl:is([data-phase=got], [data-phase=partial]) { width: min(340px, calc(100% - 28px)); max-width: calc(100% - 28px); border-radius: 26px; translate: -50% 56px; }
 /* a tablet or laptop has room beside the light and close buttons: the card opens where the pill is, under the camera */
 @media (min-width: 600px) { .isl:is([data-phase=got], [data-phase=partial]) { translate: -50% 0; } }

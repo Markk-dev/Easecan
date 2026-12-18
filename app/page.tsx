@@ -34,7 +34,7 @@ const FAQ = [
   ['Do I need internet?', 'Only to open Easecan the first time: it saves itself on your device. After that, adding exams, printing, scanning and grading all work offline, and you can install it like an app. Linking a phone to a laptop needs a connection.'],
   ['Where are the papers and scores kept?', 'In this browser, on your device. Nothing is uploaded, and there is no account to make.'],
   ['How accurate is the reading?', 'On 300 test photos of filled sheets (tilted, curled, shadowed, blurred, in light pencil, with erasures and crossed-out choices), every sheet was found and none of 12,588 answers was wrong without a flag. Clean fills are read on their own, 98.6% of them; an erasure, a cross or two marks on one item is flagged for a quick look instead of guessed.'],
-  ['What do I need to scan?', 'A phone with a camera and a browser. Hold it about 50 cm above one sheet in good light; it saves by itself and beeps.'],
+  ['What do I need to scan?', 'A phone with a camera and a browser. Hold it over one sheet so the sheet fills most of the screen, in good light. It saves by itself and beeps.'],
   ['Which exam files work?', 'Word (.docx or the older .doc), PDF, OpenDocument (.odt) and Rich Text (.rtf), with numbered questions and lettered choices. A scanned PDF is only a picture, so open the file it was made from, or set up the exam by hand.'],
   ['What paper can I print on?', 'Long bond: four sheets to a page, two, or one. A4 splits the same way, and short bond takes one sheet.'],
 ];

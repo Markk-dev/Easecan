@@ -121,7 +121,7 @@ export default function ScanTab({
       {!quiet && <div className="sc-art" aria-hidden><Ico n="scan" s={26} /></div>}
       <div className="sc-text">
         <h2>{quiet ? 'No phone at hand?' : linkedMode ? 'Scan to laptop' : 'Scan papers'}</h2>
-        {!quiet && <p>{linkedMode ? 'Each sheet goes straight to your laptop.' : 'One sheet at a time, 30 to 60 cm away.'}</p>}
+        {!quiet && <p>{linkedMode ? 'Each sheet goes straight to your laptop.' : 'One sheet at a time, filling most of the screen.'}</p>}
       </div>
       <div className="sc-acts">
         <button className={quiet ? 'btn sm' : 'btn primary'} onClick={() => setOn(true)}><Ico n="camera" s={quiet ? 17 : 19} />{quiet ? 'Use this camera' : 'Open camera'}</button>

@@ -316,6 +316,8 @@ export interface Track {
   ok: boolean;
   /** the outline through the four corner markers' outer corners, in frame pixels, even where some are out of view */
   quad: Pt[] | null;
+  /** the paper's own corners (the edges it was cut along), from the same fit: what the scanner outlines */
+  edge: Pt[] | null;
   ids: number[]; seen: number; pxPerMm: number; paper: PaperId | null; ms: number;
 }
 let tracked: { key: string; L: SheetLayout } | null = null;
@@ -330,7 +332,7 @@ export function trackSheet(g: Gray, L: SheetLayout, pass = 0): Track {
   const found = pass % 2 === 0
     ? findOnGray(g, g, 1, Math.max(25, Math.round(side / 9)) | 1, 0.16, 10)
     : findOnGray(g, g, 1, Math.max(17, Math.round(side / 18)) | 1, 0.09, 6);
-  const none = (): Track => ({ ok: false, quad: null, ids: [], seen: found.length, pxPerMm: 0, paper: null, ms: Date.now() - t0 });
+  const none = (): Track => ({ ok: false, quad: null, edge: null, ids: [], seen: found.length, pxPerMm: 0, paper: null, ms: Date.now() - t0 });
   if (found.length < 2) return none();
   const key = keyOf(L); const centre: Pt = [g.w / 2, g.h / 2];
   let use = tracked && tracked.key === key ? tracked.L : L;
@@ -347,7 +349,8 @@ export function trackSheet(g: Gray, L: SheetLayout, pass = 0): Track {
   const sane = convex(quad) && Math.abs(area(quad)) > side * side * 0.02 && fm.meanErr < 0.15;
   const m = side * 0.015, inside = quad.every(p => p[0] > -m && p[1] > -m && p[0] < g.w + m && p[1] < g.h + m);
   return {
-    ok: sane && inside && ids.length >= 4 && ids.some(i => i >= 5) && ids.some(i => i <= 4), quad: sane ? quad : null, ids, seen: found.length,
+    ok: sane && inside && ids.length >= 4 && ids.some(i => i >= 5) && ids.some(i => i <= 4), quad: sane ? quad : null,
+    edge: sane ? ([[0, 0], [use.w, 0], [use.w, use.h], [0, use.h]] as Pt[]).map(p => apply(fm!.h, p)) : null, ids, seen: found.length,
     pxPerMm: scaleAt(fm.h, [use.w / 2, use.h / 2]), paper: use.spec?.paper ?? null, ms: Date.now() - t0,
   };
 }
