@@ -39,7 +39,10 @@ self.addEventListener('fetch', e => {
     })());
     return;
   }
-  e.respondWith(caches.match(req, { ignoreSearch: true }).then(hit => hit || fetch(req).then(r => {
+  // A saved file is found by its path alone. For a worker, or any request with a query, the saved body goes back in a
+  // new response: a worker takes its own address from the response, and the scanner's worker reads its start-up
+  // settings from that address (?params=… or #params=…). The saved response itself has none, and the worker dies.
+  e.respondWith(caches.match(req, { ignoreSearch: true }).then(hit => (hit && (url.search || req.destination.endsWith('worker') ? new Response(hit.body, { status: hit.status, statusText: hit.statusText, headers: hit.headers }) : hit)) || fetch(req).then(r => {
     if (r.ok && (/^\/(_next\/static|icons)\//.test(url.pathname) || /\.(js|css|woff2?|png|svg|wasm|mjs)$/.test(url.pathname))) { const copy = r.clone(); caches.open(VERSION).then(c => c.put(req, copy)); }
     return r;
   })));

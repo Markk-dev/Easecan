@@ -190,6 +190,9 @@ export interface HostSync {
   recent: Paper[];
   error: string;
   isLocalhost: boolean;
+  /** this page is on plain http (not localhost): a phone that opens the same address can link, but its browser keeps
+      the camera off there, so it can only add photos */
+  plainHttp: boolean;
   start: () => void;
   refresh: () => void;
   stop: () => void;
@@ -212,6 +215,7 @@ export function useHostSync(
   const [recent, setRecent] = useState<Paper[]>([]);
   const [error, setError] = useState('');
   const [localhost, setLocalhost] = useState(false);
+  const [plainHttp, setPlainHttp] = useState(false);
 
   const stateRef = useRef<HostState>('idle');
   const setHostState = useCallback((next: HostState) => { stateRef.current = next; setState(next); }, []);
@@ -238,7 +242,7 @@ export function useHostSync(
     const e = examRef.current; return e ? papersRef.current.map(p => liteOf(e, p)) : [];
   }, []);
 
-  useEffect(() => { setLocalhost(isLocalHost()); }, []);
+  useEffect(() => { setLocalhost(isLocalHost()); setPlainHttp(!window.isSecureContext); }, []);
 
   const clearTimers = useCallback(() => {
     timersRef.current.forEach(t => clearTimeout(t));
@@ -540,7 +544,7 @@ export function useHostSync(
   // Only Disconnect and Switch phone tell it to stop.
   useEffect(() => () => teardown(false), [teardown]);
 
-  return { state, url, code, asking, allow, deny, device, syncedCount, recent, error, isLocalhost: localhost, start, refresh, stop };
+  return { state, url, code, asking, allow, deny, device, syncedCount, recent, error, isLocalhost: localhost, plainHttp, start, refresh, stop };
 }
 
 export type PhoneState = 'connecting' | 'asking' | 'linked' | 'reconnecting' | 'error' | 'closed';

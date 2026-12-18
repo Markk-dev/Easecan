@@ -201,7 +201,10 @@ export default function ScanTab({
                   <p>{sync.state === 'connected' ? 'Papers show here as you scan.' : 'Each paper you scan comes straight here.'}</p>
                 )}
                 {sync.isLocalhost && sync.state !== 'connected' && (
-                  <p className="sc-link-warn"><Ico n="warn" s={15} />Phones can’t open localhost. Use your network address.</p>
+                  <p className="sc-link-warn"><Ico n="warn" s={15} />Phones can’t open localhost. Open the app’s https link on your phone.</p>
+                )}
+                {sync.plainHttp && !sync.isLocalhost && sync.state !== 'connected' && (
+                  <p className="sc-link-warn"><Ico n="warn" s={15} />Phone cameras need an https link. On this one, phones can only add photos.</p>
                 )}
                 {sync.state === 'error' && sync.error && (
                   <p className="sc-link-warn"><Ico n="warn" s={15} />{sync.error}</p>

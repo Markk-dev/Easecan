@@ -108,6 +108,8 @@ export default function Scanner({ e, reader, linked, count, save, undo, review, 
     document.body.dataset.cam = '';
     (async () => {
       try {
+        // browsers give no camera to a page on plain http (other than localhost): say so, not a script error
+        if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error(''), { name: window.isSecureContext ? 'NoCameraApi' : 'NotSecure' });
         const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: 30 } } });
         if (!alive) { s.getTracks().forEach(t => t.stop()); return; }
         stream.current = s; const v = video.current!; v.srcObject = s; await v.play();
@@ -119,7 +121,14 @@ export default function Scanner({ e, reader, linked, count, save, undo, review, 
         setHint('Point at an answer sheet'); placeGuides(null); go('find');
       } catch (err) {
         onClose();
-        toast.error('Camera unavailable', (err as Error).name === 'NotAllowedError' ? 'Allow camera access, or add photos instead.' : (err as Error).message);
+        const why: Record<string, string> = {
+          NotAllowedError: 'Allow camera access, or add photos instead.',
+          NotSecure: 'Browsers turn the camera on only for https links. Open the app’s https link, or add photos instead.',
+          NoCameraApi: 'This browser cannot use the camera. Add photos instead.',
+          NotFoundError: 'No camera was found. Add photos instead.',
+          NotReadableError: 'Another app is using the camera. Close it and try again.',
+        };
+        toast.error('Camera unavailable', why[(err as Error).name] || (err as Error).message || 'Add photos instead.');
       }
     })();
     const onResize = () => placeGuides(lastBox.current);
