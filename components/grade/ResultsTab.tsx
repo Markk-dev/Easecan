@@ -7,7 +7,8 @@ import Ico from '@/components/icons';
 import Panel from './Panel';
 import { examStats, GradeExam, Paper, passPctOf, sheetKey, sheetQuestions } from '@/lib/omr/store';
 
-type Sort = 'name' | 'score';
+type Sort = 'name' | 'high' | 'low';
+type Show = 'all' | 'passed' | 'failed';
 type Row = ReturnType<typeof examStats>['scored'][number];
 
 /** every paper as a dot on 0 to the item count, stacked where scores repeat, with the pass mark and the average */
@@ -42,12 +43,15 @@ function ScoreStrip({ rows, total, mark, avg, open }: { rows: Row[]; total: numb
 
 export default function ResultsTab({ e, set, papers, open }: { e: GradeExam; set: (f: (e: GradeExam) => GradeExam) => void; papers: Paper[]; open: (id: string) => void }) {
   const [sort, setSort] = useState<Sort>('name');
-  const [roster, setRoster] = useState(false);
+  const [show, setShow] = useState<Show>('all');
   const [allItems, setAllItems] = useState(false);
   const st = useMemo(() => examStats(e, papers), [e, papers]);
   const pct = passPctOf(e);
   const setPct = (v: number) => set(x => ({ ...x, passPct: Math.max(5, Math.min(100, Math.round(v))), updated: Date.now() }));
-  const rows = useMemo(() => [...st.scored].sort((a, b) => sort === 'score' ? b.score - a.score : (a.p.name || '~').localeCompare(b.p.name || '~')), [st.scored, sort]);
+  const byName = (a: { p: Paper }, b: { p: Paper }) => (a.p.name || '~').localeCompare(b.p.name || '~');
+  const rows = useMemo(() => [...st.scored].sort((a, b) => sort === 'high' ? b.score - a.score || byName(a, b) : sort === 'low' ? a.score - b.score || byName(a, b) : byName(a, b)), [st.scored, sort]);
+  const passes = (r: { score: number; total: number }) => r.total > 0 && r.score >= st.mark;
+  const shown = show === 'all' || !st.total ? rows : rows.filter(r => (show === 'passed') === passes(r));
   const missed = st.items.filter(it => it.k.length && it.seen && it.pct < 0.5).sort((a, b) => a.pct - b.pct);
 
   const csv = () => {
@@ -64,15 +68,14 @@ export default function ResultsTab({ e, set, papers, open }: { e: GradeExam; set
       <p>Scores show here once papers are scanned.</p>
     </div>
   );
-  const toCheck = papers.length - st.checked;
   const avgPct = st.total ? Math.round((100 * st.avg) / st.total) : 0;
   return (
     <div className="g-panel r-wrap">
       <dl className="r-stats">
         <div><dt>Papers</dt><dd>{papers.length}</dd></div>
-        <div><dt>Checked</dt><dd>{st.checked}<small> of {papers.length}</small></dd>{toCheck > 0 && <span className="r-sub r-due"><Ico n="warn" s={15} />{toCheck} to check</span>}</div>
+        <div><dt>Passed</dt><dd>{st.total ? st.passed : '–'}{st.total > 0 && <small> of {papers.length}</small>}</dd>{st.total > 0 && <span className="r-sub">{st.failed} failed</span>}</div>
         <div><dt>Highest</dt><dd>{st.total ? st.highest : '–'}{st.total > 0 && <small> of {st.total}</small>}</dd>{st.total > 0 && <span className="r-sub">Lowest {st.lowest}</span>}</div>
-        <div><dt>Average</dt><dd>{st.total ? st.avg.toFixed(1) : '–'}{st.total > 0 && <small> · {avgPct}%</small>}</dd>{st.total > 0 && <span className="r-sub">{st.passed} passed · {st.failed} failed</span>}</div>
+        <div><dt>Average</dt><dd>{st.total ? st.avg.toFixed(1) : '–'}{st.total > 0 && <small> · {avgPct}%</small>}</dd>{st.total > 0 && <span className="r-sub">Pass mark {st.mark}</span>}</div>
       </dl>
 
       {st.total > 0 && (
@@ -96,18 +99,29 @@ export default function ResultsTab({ e, set, papers, open }: { e: GradeExam; set
         <section className="r-block">
           <div className="r-bar">
             <h3>Papers</h3>
-            <div className="seg" aria-label="Sort">
-              <button aria-pressed={sort === 'name'} onClick={() => setSort('name')}>A–Z</button>
-              <button aria-pressed={sort === 'score'} onClick={() => setSort('score')}>Score</button>
-            </div>
+            {st.total > 0 && (
+              <div className="seg" role="group" aria-label="Show">
+                <button aria-pressed={show === 'all'} onClick={() => setShow('all')}>All <span className="r-n">{rows.length}</span></button>
+                <button aria-pressed={show === 'passed'} onClick={() => setShow('passed')}>Passed <span className="r-n">{st.passed}</span></button>
+                <button aria-pressed={show === 'failed'} onClick={() => setShow('failed')}>Failed <span className="r-n">{st.failed}</span></button>
+              </div>
+            )}
             <div className="r-bar-end">
-              <button className="btn ghost sm" onClick={() => setRoster(true)}><Ico n="users" s={17} />Class list</button>
+              <label className="r-sort">
+                <select aria-label="Order" value={sort} onChange={ev => setSort(ev.target.value as Sort)}>
+                  <option value="name">A to Z</option>
+                  {st.total > 0 && <option value="high">Highest first</option>}
+                  {st.total > 0 && <option value="low">Lowest first</option>}
+                </select>
+                <Ico n="chevronDown" s={15} />
+              </label>
               <button className="btn sm" onClick={csv}><Ico n="download" s={17} />CSV</button>
             </div>
           </div>
           <div className="r-list" role="list">
-            {rows.map(r => {
-              const pass = r.total > 0 && r.score >= st.mark;
+            {!shown.length && <p className="r-none">{show === 'passed' ? 'Nobody passed yet.' : 'Nobody failed.'}</p>}
+            {shown.map(r => {
+              const pass = passes(r);
               return (
                 <button key={r.p.id} className="r-row" role="listitem" onClick={() => open(r.p.id)}>
                   <span className="r-name">{r.p.name || <span className="faint">No name</span>}</span>
@@ -144,9 +158,6 @@ export default function ResultsTab({ e, set, papers, open }: { e: GradeExam; set
         )}
       </div>
 
-      <Panel open={roster} onClose={() => setRoster(false)} title="Class list" description="One name a line.">
-        <textarea className="input" rows={14} style={{ height: 'auto', padding: 12, lineHeight: 1.55 }} value={e.roster} placeholder={'Dela Cruz, Juan\nSantos, Maria'} onChange={ev => set(x => ({ ...x, roster: ev.target.value }))} />
-      </Panel>
       <Panel open={allItems} onClose={() => setAllItems(false)} title="Every item" description="Share of the class that got it right." width={520}>
         <div className="r-items">
           {st.items.map(it => (

@@ -1,13 +1,18 @@
 'use client';
 /* Account-free real-time phone ↔ laptop pairing over WebRTC DataChannels (PeerJS signaling, DTLS-encrypted P2P JSON).
-   The laptop generates an ephemeral peer ID and secret token, placed in the QR URL's hash (#<peerId>.<token>) so the
-   token never touches HTTP logs. Once the phone sends `hello` with the matching token, the laptop replies with the
-   compact exam layout/key (`welcome`) and every paper scanned on the phone streams straight to the laptop in real time. */
+   The laptop's peer ID is `ec-` and a six-digit code. Two ways in:
+   - the QR code carries the code and a secret token in the URL hash (#ec-482913.<token>), so the token never touches
+     HTTP logs, and the phone is let in at once;
+   - a typed code (#ec-482913) has no token, so the laptop asks the teacher to Allow it: a guessed code never gets the
+     answer key.
+   Once in, the laptop sends the compact exam (`welcome`) with a resume key the phone keeps, so a dropped or reloaded
+   phone comes back without asking again. Every paper scanned on the phone streams to the laptop, and the laptop sends
+   its own list of papers back after every change, so a paper deleted on either side leaves both at once. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type Peer from 'peerjs';
 import type { DataConnection } from 'peerjs';
 import type { PaperId } from './sheet';
-import type { GradeExam, Paper } from './store';
+import { scorePaper, type GradeExam, type Paper } from './store';
 
 export interface SyncExam {
   id: string;
@@ -20,16 +25,21 @@ export interface SyncExam {
   questions: { n: number; kind: 'mc' | 'tf'; choices: string[] }[];
 }
 
+/** a paper as the phone lists it: enough to show, never the answers */
+export interface LitePaper { id: string; at: number; name: string; score: number; total: number; flags: number }
+
 type PhoneMsg =
-  | { t: 'hello'; token: string; device: string }
+  | { t: 'hello'; token: string; device: string; resume?: string }
   | { t: 'paper'; paper: Paper }
   | { t: 'remove'; paperId: string }
   | { t: 'ping' }
   | { t: 'bye' };
 
 type HostMsg =
-  | { t: 'welcome'; exam: SyncExam; count: number }
+  | { t: 'welcome'; exam: SyncExam; count: number; resume: string; papers: LitePaper[] }
   | { t: 'exam'; exam: SyncExam }
+  | { t: 'papers'; list: LitePaper[] }
+  | { t: 'wait' }
   | { t: 'ack'; paperId: string; count: number }
   | { t: 'pong' }
   | { t: 'reject'; reason: string }
@@ -42,9 +52,19 @@ const ICE_SERVERS: RTCIceServer[] = [
 ];
 const CONNECT_TIMEOUT_MS = 12000;
 const HELLO_TIMEOUT_MS = 8000;
-const STALE_MS = 25000;
-const PING_MS = 7000;
-const RETRY_DELAYS = [1500, 3000, 5000, 8000];
+const ALLOW_TIMEOUT_MS = 90000; // a typed code waits this long for the teacher to tap Allow
+const STALE_MS = 30000;
+const PING_MS = 5000;
+const RETRY_DELAYS = [1000, 2000, 4000, 8000]; // the last one repeats for as long as a linked phone is trying
+const SIGNAL_DELAYS = [1000, 2000, 4000, 8000, 10000];
+
+/** six digits, as the laptop shows them and the phone types them */
+function randCode(): string {
+  const b = new Uint32Array(1);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) crypto.getRandomValues(b); else b[0] = Math.floor(Math.random() * 2 ** 32);
+  return String(b[0] % 1000000).padStart(6, '0');
+}
+export const showCode = (c: string) => `${c.slice(0, 3)} ${c.slice(3)}`;
 
 function randHex(bytes: number): string {
   const buf = new Uint8Array(bytes);
@@ -67,14 +87,23 @@ function isLocalHost(): boolean {
   return /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\])$/i.test(window.location.hostname);
 }
 
+/** `#ec-482913.<token>` from the QR code, or `#ec-482913` from a typed code (no token: the laptop asks first) */
 export function parseLinkHash(hash: string): { peerId: string; token: string } | null {
   const raw = hash.replace(/^#/, '').trim();
   const dot = raw.indexOf('.');
-  if (dot <= 0) return null;
-  const peerId = raw.slice(0, dot);
-  const token = raw.slice(dot + 1);
-  if (!/^ec-[a-f0-9]{6,32}$/i.test(peerId) || !/^[a-f0-9]{8,48}$/i.test(token)) return null;
+  const peerId = dot < 0 ? raw : raw.slice(0, dot);
+  const token = dot < 0 ? '' : raw.slice(dot + 1);
+  if (!/^ec-[a-f0-9]{6,32}$/i.test(peerId) || (token && !/^[a-f0-9]{8,48}$/i.test(token))) return null;
   return { peerId, token };
+}
+
+export function liteOf(e: GradeExam, p: Paper): LitePaper {
+  const s = scorePaper(e, p.answers, p.overrides);
+  return { id: p.id, at: p.at, name: p.name, score: s.score, total: s.total, flags: s.flags };
+}
+function isLite(v: unknown): v is LitePaper {
+  const p = v as Partial<LitePaper>;
+  return !!p && typeof p.id === 'string' && typeof p.at === 'number' && typeof p.score === 'number' && typeof p.total === 'number';
 }
 
 /** Strip question text and roster so the handshake payload is only a few kilobytes. */
@@ -150,6 +179,12 @@ export type HostState = 'idle' | 'starting' | 'waiting' | 'connected' | 'error';
 export interface HostSync {
   state: HostState;
   url: string;
+  /** the six digits a phone can type instead of scanning */
+  code: string;
+  /** a phone that typed the code and waits for Allow */
+  asking: string;
+  allow: () => void;
+  deny: () => void;
   device: string;
   syncedCount: number;
   recent: Paper[];
@@ -163,12 +198,15 @@ export interface HostSync {
 /** Laptop-side sync host. Mount at the ExamPage level so switching to Results keeps the phone linked. */
 export function useHostSync(
   exam: GradeExam | undefined,
-  papersCount: number,
+  papers: Paper[],
   onPaper: (p: Paper) => void,
   onRemove?: (paperId: string) => void,
 ): HostSync {
+  const papersCount = papers.length;
   const [state, setState] = useState<HostState>('idle');
   const [url, setUrl] = useState('');
+  const [code, setCode] = useState('');
+  const [asking, setAsking] = useState('');
   const [device, setDevice] = useState('Phone');
   const [syncedCount, setSyncedCount] = useState(0);
   const [recent, setRecent] = useState<Paper[]>([]);
@@ -187,10 +225,18 @@ export function useHostSync(
   const connRef = useRef<DataConnection | null>(null);
   const genRef = useRef(0);
   const tokenRef = useRef('');
+  const resumeRef = useRef('');
+  const askRef = useRef<{ conn: DataConnection; label: string } | null>(null);
   const lastSeenRef = useRef(0);
   const lastSentExamRef = useRef('');
+  const lastSentPapersRef = useRef('');
+  const papersRef = useRef(papers); papersRef.current = papers;
   const seenIdsRef = useRef<Set<string>>(new Set());
   const timersRef = useRef<number[]>([]);
+
+  const liteList = useCallback(() => {
+    const e = examRef.current; return e ? papersRef.current.map(p => liteOf(e, p)) : [];
+  }, []);
 
   useEffect(() => { setLocalhost(isLocalHost()); }, []);
 
@@ -205,22 +251,52 @@ export function useHostSync(
     if (sendBye) safeSend(connRef.current, { t: 'bye' });
     try { connRef.current?.close(); } catch { /* ignore */ }
     try { peerRef.current?.destroy(); } catch { /* ignore */ }
+    if (askRef.current) { try { askRef.current.conn.close(); } catch { /* ignore */ } askRef.current = null; setAsking(''); }
     connRef.current = null;
     peerRef.current = null;
     tokenRef.current = '';
   }, [clearTimers]);
 
-  const boot = useCallback((sendBye: boolean, retryId = 0) => {
+  /** let a phone in: the exam, a resume key for later, and the laptop's papers */
+  const admit = useCallback((conn: DataConnection, label: string) => {
+    const curExam = examRef.current;
+    if (!curExam) { try { conn.close(); } catch { /* ignore */ } return; }
+    if (connRef.current && connRef.current !== conn) {
+      safeSend(connRef.current, { t: 'bye' });
+      try { connRef.current.close(); } catch { /* ignore */ }
+    }
+    connRef.current = conn;
+    lastSeenRef.current = Date.now();
+    const syncExam = toSyncExam(curExam);
+    lastSentExamRef.current = JSON.stringify(syncExam);
+    const list = liteList(); lastSentPapersRef.current = JSON.stringify(list);
+    setDevice(label);
+    setError('');
+    setHostState('connected');
+    safeSend(conn, { t: 'welcome', exam: syncExam, count: countRef.current, resume: resumeRef.current, papers: list });
+  }, [liteList, setHostState]);
+
+  /** keep: reuse this tab's last code, token and resume key, so a reloaded laptop is the same laptop to the phone */
+  const boot = useCallback((sendBye: boolean, retryId = 0, keep = false) => {
     if (typeof window === 'undefined' || !examRef.current) return;
     teardown(sendBye);
     const gen = genRef.current;
-    const peerId = `ec-${randHex(5)}`;
-    const token = randHex(6);
+    const saveKey = `easecan:host:${examRef.current.id}`;
+    let kept: { pin: string; token: string; resume: string } | null = null;
+    try { kept = keep ? JSON.parse(sessionStorage.getItem(saveKey) || 'null') : null; } catch { kept = null; }
+    if (kept && !(/^\d{6}$/.test(kept.pin) && kept.token && kept.resume)) kept = null;
+    const pin = kept?.pin || randCode();
+    const peerId = `ec-${pin}`;
+    const token = kept?.token || randHex(6);
     tokenRef.current = token;
+    resumeRef.current = kept?.resume || randHex(8);
+    try { sessionStorage.setItem(saveKey, JSON.stringify({ pin, token, resume: resumeRef.current, live: true })); } catch { /* private mode */ }
     setError('');
     setUrl('');
+    setCode('');
     setDevice('Phone');
     setHostState('starting');
+    let signalTries = 0; let signalTimer: number | null = null;
 
     const openTimer = window.setTimeout(() => {
       if (gen !== genRef.current || stateRef.current !== 'starting') return;
@@ -238,8 +314,11 @@ export function useHostSync(
       peer.on('open', id => {
         if (gen !== genRef.current) return;
         clearTimeout(openTimer);
+        signalTries = 0;
         setUrl(`${window.location.origin}/grade/link/#${id}.${token}`);
-        setHostState('waiting');
+        setCode(pin);
+        setError('');
+        if (stateRef.current !== 'connected') setHostState('waiting');
       });
 
       peer.on('connection', conn => {
@@ -255,30 +334,40 @@ export function useHostSync(
         conn.on('data', raw => {
           if (gen !== genRef.current || !raw || typeof raw !== 'object') return;
           const msg = raw as Partial<PhoneMsg>;
+          if (!authed && connRef.current === conn) authed = true; // let in by Allow
+          if (!authed && askRef.current?.conn === conn) return;     // still waiting for Allow
           if (!authed) {
-            if (msg.t !== 'hello' || msg.token !== tokenRef.current) {
-              clearTimeout(helloTimer);
-              safeSend(conn, { t: 'reject', reason: 'This code expired. Scan the new QR code on your laptop.' });
-              try { conn.close(); } catch { /* ignore */ }
+            const h = (msg.t === 'hello' ? msg : {}) as Partial<Extract<PhoneMsg, { t: 'hello' }>>;
+            const label = typeof h.device === 'string' && h.device.trim() ? h.device.trim().slice(0, 32) : 'Phone';
+            const hello = msg.t === 'hello';
+            const byQr = hello && !!h.token && h.token === tokenRef.current;
+            const byResume = hello && !!h.resume && h.resume === resumeRef.current;
+            if (byQr || byResume) {
+              authed = true; clearTimeout(helloTimer);
+              admit(conn, label);
               return;
             }
-            const curExam = examRef.current;
-            if (!curExam) { try { conn.close(); } catch { /* ignore */ } return; }
-            authed = true;
-            clearTimeout(helloTimer);
-            if (connRef.current && connRef.current !== conn) {
-              safeSend(connRef.current, { t: 'bye' });
-              try { connRef.current.close(); } catch { /* ignore */ }
+            if (hello && !h.token) { // a typed code: the teacher decides
+              clearTimeout(helloTimer);
+              if (connRef.current?.open || askRef.current) {
+                safeSend(conn, { t: 'reject', reason: 'Another phone is linked to this laptop. Disconnect it there first.' });
+                try { conn.close(); } catch { /* ignore */ }
+                return;
+              }
+              askRef.current = { conn, label }; setAsking(label);
+              safeSend(conn, { t: 'wait' });
+              const t = window.setTimeout(() => {
+                if (askRef.current?.conn !== conn) return;
+                askRef.current = null; setAsking('');
+                safeSend(conn, { t: 'reject', reason: 'Nobody allowed this phone on the laptop. Type the code again.' });
+                try { conn.close(); } catch { /* ignore */ }
+              }, ALLOW_TIMEOUT_MS);
+              timersRef.current.push(t);
+              return;
             }
-            connRef.current = conn;
-            lastSeenRef.current = Date.now();
-            const label = typeof msg.device === 'string' && msg.device.trim() ? msg.device.trim().slice(0, 32) : 'Phone';
-            const syncExam = toSyncExam(curExam);
-            lastSentExamRef.current = JSON.stringify(syncExam);
-            setDevice(label);
-            setError('');
-            setHostState('connected');
-            safeSend(conn, { t: 'welcome', exam: syncExam, count: countRef.current });
+            clearTimeout(helloTimer);
+            safeSend(conn, { t: 'reject', reason: 'This link has expired. Scan the new QR code on your laptop.' });
+            try { conn.close(); } catch { /* ignore */ }
             return;
           }
 
@@ -312,6 +401,7 @@ export function useHostSync(
 
         const drop = () => {
           clearTimeout(helloTimer);
+          if (askRef.current?.conn === conn) { askRef.current = null; setAsking(''); }
           if (gen !== genRef.current || connRef.current !== conn) return;
           connRef.current = null;
           setHostState(peer.destroyed ? 'error' : 'waiting');
@@ -320,25 +410,31 @@ export function useHostSync(
         conn.on('error', drop);
       });
 
+      // The pairing server only introduces the two devices; a linked phone keeps talking to this laptop directly.
+      // When the server connection drops, keep reconnecting it in the background so the QR code and the code work again.
       peer.on('disconnected', () => {
-        if (gen !== genRef.current || peer.destroyed) return;
-        const t = window.setTimeout(() => {
+        if (gen !== genRef.current || peer.destroyed || signalTimer !== null) return;
+        const wait = SIGNAL_DELAYS[Math.min(signalTries, SIGNAL_DELAYS.length - 1)]; signalTries += 1;
+        signalTimer = window.setTimeout(() => {
+          signalTimer = null;
           if (gen === genRef.current && !peer.destroyed && peer.disconnected) {
             try { peer.reconnect(); } catch { /* ignore */ }
           }
-        }, 1500);
-        timersRef.current.push(t);
+        }, wait);
+        timersRef.current.push(signalTimer);
       });
 
       peer.on('error', err => {
         if (gen !== genRef.current) return;
         const type = (err as { type?: string }).type || '';
-        if (type === 'unavailable-id' && retryId < 2) {
-          boot(false, retryId + 1);
+        if (type === 'unavailable-id' && retryId < 5) {
+          // our own code may still be held for a moment after a reload: wait and try it again, then draw another
+          if (keep && retryId < 3) { const t = window.setTimeout(() => boot(false, retryId + 1, true), 2000); timersRef.current.push(t); }
+          else boot(false, retryId + 1);
           return;
         }
-        // Keep an active direct P2P DataChannel alive if only the signaling socket flickered
-        if (connRef.current?.open && ['network', 'server-error', 'socket-error', 'socket-closed', 'disconnected'].includes(type)) return;
+        // Only the server connection flickered: the phone's direct link is fine, and 'disconnected' reconnects the rest
+        if (!peer.destroyed && ['network', 'server-error', 'socket-error', 'socket-closed', 'disconnected'].includes(type)) return;
         clearTimeout(openTimer);
         if (type === 'browser-incompatible') setError('This browser does not support live phone linking.');
         else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(type)) setError('Could not reach the pairing server. Check your internet connection.');
@@ -351,20 +447,43 @@ export function useHostSync(
       setError('Could not start phone pairing.');
       setHostState('error');
     });
-  }, [setHostState, teardown]);
+  }, [admit, setHostState, teardown]);
+
+  const allow = useCallback(() => {
+    const a = askRef.current; if (!a) return;
+    askRef.current = null; setAsking('');
+    if (a.conn.open) admit(a.conn, a.label);
+  }, [admit]);
+  const deny = useCallback(() => {
+    const a = askRef.current; if (!a) return;
+    askRef.current = null; setAsking('');
+    safeSend(a.conn, { t: 'reject', reason: 'The laptop did not allow this phone.' });
+    window.setTimeout(() => { try { a.conn.close(); } catch { /* ignore */ } }, 300);
+  }, []);
 
   const start = useCallback(() => {
-    if (stateRef.current === 'idle' || stateRef.current === 'error') boot(false);
+    if (stateRef.current === 'idle' || stateRef.current === 'error') boot(false, 0, true);
   }, [boot]);
 
   const refresh = useCallback(() => boot(true), [boot]);
 
   const stop = useCallback(() => {
     teardown(true);
+    try { if (examRef.current) sessionStorage.removeItem(`easecan:host:${examRef.current.id}`); } catch { /* private mode */ }
     setUrl('');
+    setCode('');
     setError('');
     setHostState('idle');
   }, [setHostState, teardown]);
+
+  // After a reload, listen again at once with the same code if this tab was linking, so the phone finds it
+  const bootId = exam?.id;
+  useEffect(() => {
+    if (!bootId || stateRef.current !== 'idle') return;
+    let live = false;
+    try { live = !!JSON.parse(sessionStorage.getItem(`easecan:host:${bootId}`) || 'null')?.live; } catch { live = false; }
+    if (live) boot(false, 0, true);
+  }, [bootId, boot]);
 
   // Detect silently dropped phone connections (e.g. phone lost signal or closed browser tab)
   useEffect(() => {
@@ -388,8 +507,21 @@ export function useHostSync(
     safeSend(connRef.current, { t: 'exam', exam: toSyncExam(exam) });
   }, [exam, examJson, state]);
   useEffect(() => {
-    if (state !== 'connected') lastSentExamRef.current = '';
+    if (state !== 'connected') { lastSentExamRef.current = ''; lastSentPapersRef.current = ''; }
   }, [state]);
+
+  // Send the laptop's list of papers after every change (a scan, a delete here or on the phone, a name typed in), so
+  // the phone always shows what the laptop holds
+  const papersJson = useMemo(() => (exam && Array.isArray(papers) ? JSON.stringify(papers.map(p => liteOf(exam, p))) : ''), [exam, papers]);
+  useEffect(() => {
+    if (state !== 'connected' || !papersJson || papersJson === lastSentPapersRef.current) return;
+    const t = window.setTimeout(() => {
+      if (papersJson === lastSentPapersRef.current) return;
+      lastSentPapersRef.current = papersJson;
+      safeSend(connRef.current, { t: 'papers', list: JSON.parse(papersJson) as LitePaper[] });
+    }, 120);
+    return () => clearTimeout(t);
+  }, [papersJson, state]);
 
   // Reset if navigating to a different exam ID, and clean up on unmount / tab close
   const examId = exam?.id;
@@ -404,22 +536,22 @@ export function useHostSync(
     prevExamId.current = examId;
   }, [examId, stop]);
 
-  useEffect(() => {
-    const bye = () => safeSend(connRef.current, { t: 'bye' });
-    window.addEventListener('beforeunload', bye);
-    return () => { window.removeEventListener('beforeunload', bye); teardown(true); };
-  }, [teardown]);
+  // Leaving or reloading the page is not a goodbye: the phone keeps trying and rejoins when this exam is open again.
+  // Only Disconnect and Switch phone tell it to stop.
+  useEffect(() => () => teardown(false), [teardown]);
 
-  return { state, url, device, syncedCount, recent, error, isLocalhost: localhost, start, refresh, stop };
+  return { state, url, code, asking, allow, deny, device, syncedCount, recent, error, isLocalhost: localhost, start, refresh, stop };
 }
 
-export type PhoneState = 'connecting' | 'linked' | 'reconnecting' | 'error' | 'closed';
+export type PhoneState = 'connecting' | 'asking' | 'linked' | 'reconnecting' | 'error' | 'closed';
+/** a paper in the phone's list: on the laptop (synced), or scanned here and still on its way */
+export interface PhonePaper extends LitePaper { synced: boolean }
 export interface PhoneSync {
   state: PhoneState;
   exam: GradeExam | null;
-  sentCount: number;
+  /** the laptop's papers, newest first, with this phone's unsent ones on top */
+  papers: PhonePaper[];
   pendingCount: number;
-  recent: { paper: Paper; acked: boolean }[];
   error: string;
   sendPaper: (p: Paper) => void;
   removePaper: (paperId: string) => void;
@@ -428,12 +560,15 @@ export interface PhoneSync {
 }
 
 /** Phone-side companion sync. Connects to the laptop peer, receives the exam, and queues papers until acked. */
+const RESUME_KEY = (peerId: string) => `easecan:resume:${peerId}`;
+const readResume = (peerId: string) => { try { return localStorage.getItem(RESUME_KEY(peerId)) || ''; } catch { return ''; } };
+const writeResume = (peerId: string, v: string) => { try { if (v) localStorage.setItem(RESUME_KEY(peerId), v); else localStorage.removeItem(RESUME_KEY(peerId)); } catch { /* private mode */ } };
+
 export function usePhoneSync(peerId: string, token: string): PhoneSync {
   const [state, setState] = useState<PhoneState>('connecting');
   const [exam, setExam] = useState<GradeExam | null>(null);
-  const [sentCount, setSentCount] = useState(0);
-  const [pendingCount, setPendingCount] = useState(0);
-  const [recent, setRecent] = useState<{ paper: Paper; acked: boolean }[]>([]);
+  const [onLaptop, setOnLaptop] = useState<LitePaper[]>([]);
+  const [queue, setQueue] = useState<Paper[]>([]);
   const [error, setError] = useState('');
 
   const stateRef = useRef<PhoneState>('connecting');
@@ -446,7 +581,8 @@ export function usePhoneSync(peerId: string, token: string): PhoneSync {
   const attemptRef = useRef(0);
   const lastSeenRef = useRef(0);
   const queueRef = useRef<Paper[]>([]);
-  const ackedRef = useRef<Set<string>>(new Set());
+  const setQueued = useCallback((next: Paper[]) => { queueRef.current = next; setQueue(next); }, []);
+  const removedRef = useRef<Set<string>>(new Set()); // deleted here, not yet gone from the laptop's list
   const retryTimerRef = useRef<number | null>(null);
   const waitTimerRef = useRef<number | null>(null);
 
@@ -477,7 +613,8 @@ export function usePhoneSync(peerId: string, token: string): PhoneSync {
     if (stateRef.current === 'closed') return;
     teardown(false);
     const idx = attemptRef.current;
-    if (idx >= RETRY_DELAYS.length) {
+    // a phone that was linked keeps trying (every 8 s at most) until it is back or the teacher disconnects it
+    if (idx >= RETRY_DELAYS.length && !examRef.current) {
       setError(reason || 'Could not reach your laptop. Keep its Scan tab open and tap Try again.');
       setPhoneState('error');
       return;
@@ -488,11 +625,11 @@ export function usePhoneSync(peerId: string, token: string): PhoneSync {
     retryTimerRef.current = window.setTimeout(() => {
       retryTimerRef.current = null;
       connectRef.current(true);
-    }, RETRY_DELAYS[idx]);
+    }, RETRY_DELAYS[Math.min(idx, RETRY_DELAYS.length - 1)]);
   }, [setPhoneState, teardown]);
 
   const connect = useCallback((isRetry: boolean) => {
-    if (!peerId || !token || typeof window === 'undefined') return;
+    if (!peerId || typeof window === 'undefined') return;
     teardown(false);
     const gen = genRef.current;
     setError('');
@@ -515,7 +652,7 @@ export function usePhoneSync(peerId: string, token: string): PhoneSync {
 
         conn.on('open', () => {
           if (gen !== genRef.current) return;
-          safeSend(conn, { t: 'hello', token, device: detectDevice() });
+          safeSend(conn, { t: 'hello', token, device: detectDevice(), resume: readResume(peerId) || undefined });
         });
 
         conn.on('data', raw => {
@@ -523,12 +660,25 @@ export function usePhoneSync(peerId: string, token: string): PhoneSync {
           const msg = raw as Partial<HostMsg>;
           lastSeenRef.current = Date.now();
 
-          if (msg.t === 'welcome' && msg.exam) {
+          const takeList = (list: unknown) => {
+            if (!Array.isArray(list)) return;
+            const ok = list.filter(isLite);
+            const ids = new Set(ok.map(p => p.id));
+            removedRef.current.forEach(id => { if (!ids.has(id)) removedRef.current.delete(id); });
+            setOnLaptop(ok.filter(p => !removedRef.current.has(p.id)));
+          };
+          if (msg.t === 'wait') {
+            if (waitTimerRef.current !== null) { clearTimeout(waitTimerRef.current); waitTimerRef.current = null; }
+            setError('');
+            setPhoneState('asking');
+          } else if (msg.t === 'welcome' && msg.exam) {
             if (waitTimerRef.current !== null) { clearTimeout(waitTimerRef.current); waitTimerRef.current = null; }
             attemptRef.current = 0;
+            if (typeof msg.resume === 'string') writeResume(peerId, msg.resume);
             const next = fromSyncExam(msg.exam);
             examRef.current = next;
             setExam(next);
+            takeList(msg.papers);
             setError('');
             setPhoneState('linked');
             flush();
@@ -536,18 +686,15 @@ export function usePhoneSync(peerId: string, token: string): PhoneSync {
             const next = fromSyncExam(msg.exam);
             examRef.current = next;
             setExam(next);
+          } else if (msg.t === 'papers') {
+            takeList(msg.list);
           } else if (msg.t === 'ack' && typeof msg.paperId === 'string') {
             const pid = msg.paperId;
-            queueRef.current = queueRef.current.filter(p => p.id !== pid);
-            setPendingCount(queueRef.current.length);
-            if (!ackedRef.current.has(pid)) {
-              ackedRef.current.add(pid);
-              setSentCount(c => c + 1);
-            }
-            setRecent(list => list.map(item => (item.paper.id === pid ? { ...item, acked: true } : item)));
+            setQueued(queueRef.current.filter(p => p.id !== pid));
           } else if (msg.t === 'reject') {
             teardown(false);
-            setError(typeof msg.reason === 'string' ? msg.reason : 'This code expired. Scan the new QR code on your laptop.');
+            writeResume(peerId, '');
+            setError(typeof msg.reason === 'string' ? msg.reason : 'This link has expired. Scan the new QR code on your laptop.');
             setPhoneState('closed');
           } else if (msg.t === 'bye') {
             teardown(false);
@@ -571,7 +718,7 @@ export function usePhoneSync(peerId: string, token: string): PhoneSync {
         if (type === 'peer-unavailable') {
           if (!examRef.current && attemptRef.current >= 1) {
             teardown(false);
-            setError('Laptop session not found. Open the Scan tab on your laptop and scan the QR code again.');
+            setError(token ? 'Laptop session not found. Open the Scan tab on your laptop and scan the QR code again.' : 'No laptop has that code right now. Check the code on your laptop’s Scan tab.');
             setPhoneState('error');
             return;
           }
@@ -591,12 +738,12 @@ export function usePhoneSync(peerId: string, token: string): PhoneSync {
       setError('Could not start pairing.');
       setPhoneState('error');
     });
-  }, [flush, peerId, scheduleRetry, setPhoneState, teardown, token]);
+  }, [flush, peerId, scheduleRetry, setPhoneState, setQueued, teardown, token]);
 
   connectRef.current = connect;
 
   useEffect(() => {
-    if (!peerId || !token) return;
+    if (!peerId) return;
     attemptRef.current = 0;
     connect(false);
     const bye = () => safeSend(connRef.current, { t: 'bye' });
@@ -634,20 +781,23 @@ export function usePhoneSync(peerId: string, token: string): PhoneSync {
   }, []);
 
   const sendPaper = useCallback((p: Paper) => {
-    if (!queueRef.current.some(x => x.id === p.id)) queueRef.current = [...queueRef.current, p];
-    setPendingCount(queueRef.current.length);
-    setRecent(list => [{ paper: p, acked: false }, ...list.filter(x => x.paper.id !== p.id)].slice(0, 6));
+    if (!queueRef.current.some(x => x.id === p.id)) setQueued([p, ...queueRef.current]);
     safeSend(connRef.current, { t: 'paper', paper: p });
-  }, []);
+  }, [setQueued]);
 
+  /** gone from this phone's list at once, and from the laptop as soon as it hears */
   const removePaper = useCallback((paperId: string) => {
-    queueRef.current = queueRef.current.filter(x => x.id !== paperId);
-    const wasAcked = ackedRef.current.delete(paperId);
-    if (wasAcked) setSentCount(c => Math.max(0, c - 1));
-    setPendingCount(queueRef.current.length);
-    setRecent(list => list.filter(x => x.paper.id !== paperId));
+    setQueued(queueRef.current.filter(x => x.id !== paperId));
+    removedRef.current.add(paperId);
+    setOnLaptop(list => list.filter(x => x.id !== paperId));
     safeSend(connRef.current, { t: 'remove', paperId });
-  }, []);
+  }, [setQueued]);
+
+  const papers = useMemo<PhonePaper[]>(() => {
+    const there = new Set(onLaptop.map(p => p.id));
+    const mine = exam ? queue.filter(p => !there.has(p.id)).map(p => ({ ...liteOf(exam, p), synced: false })) : [];
+    return [...mine, ...onLaptop.map(p => ({ ...p, synced: true }))];
+  }, [exam, onLaptop, queue]);
 
   const retry = useCallback(() => {
     attemptRef.current = 0;
@@ -656,9 +806,10 @@ export function usePhoneSync(peerId: string, token: string): PhoneSync {
 
   const disconnect = useCallback(() => {
     teardown(true);
+    writeResume(peerId, '');
     setError('');
     setPhoneState('closed');
-  }, [setPhoneState, teardown]);
+  }, [peerId, setPhoneState, teardown]);
 
-  return { state, exam, sentCount, pendingCount, recent, error, sendPaper, removePaper, retry, disconnect };
+  return { state, exam, papers, pendingCount: queue.length, error, sendPaper, removePaper, retry, disconnect };
 }

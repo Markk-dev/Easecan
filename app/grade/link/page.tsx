@@ -1,24 +1,30 @@
 'use client';
-/* Companion phone scanner opened from the QR code on the laptop's Scan tab. Credentials live in the URL hash
-   (#<peerId>.<token>) so the page works as a static export and never sends the token in an HTTP request. */
-import { useEffect, useState } from 'react';
+/* Companion phone scanner, opened from the QR code on the laptop's Scan tab or by typing the laptop's six-digit code.
+   The link lives in the URL hash (#ec-482913.<token>, or #ec-482913 for a typed code) so the page works as a static
+   export and never sends the token in an HTTP request. */
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import Ico from '@/components/icons';
 import ScanTab from '@/components/grade/ScanTab';
-import { Paper, scorePaper } from '@/lib/omr/store';
-import { parseLinkHash, usePhoneSync } from '@/lib/omr/sync';
+import { Paper } from '@/lib/omr/store';
+import { parseLinkHash, PhonePaper, showCode, usePhoneSync } from '@/lib/omr/sync';
 
 const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 function LinkedScanner({ peerId, token }: { peerId: string; token: string }) {
   const sync = usePhoneSync(peerId, token);
   const [papers, setPapers] = useState<Paper[]>([]);
+  // the laptop's list is the truth: a paper deleted there leaves this phone too
+  const ids = sync.papers.map(p => p.id).join(',');
+  useEffect(() => { const keep = new Set(ids.split(',')); setPapers(l => l.filter(p => keep.has(p.id))); }, [ids]);
+  const onLaptop = sync.papers.filter(p => p.synced).length;
 
   const pillState = sync.state === 'linked' ? 'connected'
     : sync.state === 'error' ? 'error'
     : sync.state === 'closed' ? 'idle'
     : 'waiting';
   const pillLabel = sync.state === 'linked' ? 'Linked to laptop · live'
+    : sync.state === 'asking' ? 'Waiting for the laptop'
     : sync.state === 'reconnecting' ? 'Reconnecting…'
     : sync.state === 'connecting' ? 'Linking to laptop…'
     : sync.state === 'error' ? 'Connection lost'
@@ -59,24 +65,13 @@ function LinkedScanner({ peerId, token }: { peerId: string; token: string }) {
           />
           <section className="lnk-sync" aria-live="polite">
             <div className="lnk-sync-head">
-              <b>{sync.sentCount} paper{sync.sentCount === 1 ? '' : 's'} sent to laptop</b>
-              {sync.pendingCount > 0 && <span className="sc-note">{sync.pendingCount} waiting to sync…</span>}
+              <b>{onLaptop} paper{onLaptop === 1 ? '' : 's'} on the laptop</b>
+              {sync.pendingCount > 0 && <span className="sc-note">{sync.pendingCount} sending…</span>}
             </div>
             {sync.error && <p className="sc-link-warn"><Ico n="warn" s={15} />{sync.error}</p>}
-            {sync.recent.length > 0 && (
+            {sync.papers.length > 0 && (
               <ul className="lnk-list">
-                {sync.recent.map(({ paper, acked }) => {
-                  const s = scorePaper(sync.exam!, paper.answers, paper.overrides);
-                  return (
-                    <li key={paper.id}>
-                      <span className="lnk-item-score">{s.total ? `${s.score} / ${s.total}` : 'Saved'}</span>
-                      <span className="lnk-item-meta">{clock(paper.at)}{s.flags ? ` · ${s.flags} to check` : ''}</span>
-                      <span className="lnk-item-state" data-acked={acked || undefined}>
-                        {acked ? <><Ico n="check" s={14} />Synced</> : 'Sending…'}
-                      </span>
-                    </li>
-                  );
-                })}
+                {sync.papers.map(p => <PaperRow key={p.id} p={p} onRemove={() => sync.removePaper(p.id)} />)}
               </ul>
             )}
           </section>
@@ -85,25 +80,70 @@ function LinkedScanner({ peerId, token }: { peerId: string; token: string }) {
         <div className="g-empty lnk-card">
           <Ico n={sync.state === 'error' ? 'warn' : 'phone'} s={30} />
           <b>
-            {sync.state === 'connecting' || sync.state === 'reconnecting'
+            {sync.state === 'asking'
+              ? 'Tap Allow on your laptop'
+              : sync.state === 'connecting' || sync.state === 'reconnecting'
               ? 'Connecting to your laptop…'
               : sync.state === 'closed'
               ? 'Disconnected'
               : 'Could not reach your laptop'}
           </b>
           <p>
-            {sync.error || (sync.state === 'closed'
-              ? 'Scan the QR code in your laptop’s Scan tab to pair again.'
-              : 'Keep the Scan tab open on your laptop while the handshake completes.')}
+            {sync.state === 'asking'
+              ? `Your laptop is asking whether to let this phone in (code ${showCode(peerId.slice(3))}).`
+              : sync.error || (sync.state === 'closed'
+              ? 'Scan the QR code in your laptop’s Scan tab, or type its code, to link again.'
+              : 'Keep the Scan tab open on your laptop.')}
           </p>
           <div className="lnk-acts">
             {(sync.state === 'error' || sync.state === 'closed') && (
               <button type="button" className="btn primary" onClick={sync.retry}><Ico n="refresh" s={17} />Try again</button>
             )}
-            <Link href="/grade/" className="btn ghost">Open Easecan</Link>
+            {(sync.state === 'error' || sync.state === 'closed' || sync.state === 'asking') && (
+              <button type="button" className="btn ghost" onClick={() => { history.replaceState(null, '', location.pathname); dispatchEvent(new HashChangeEvent('hashchange')); }}>Type another code</button>
+            )}
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** one paper in the phone's list; delete asks once more on the same button */
+function PaperRow({ p, onRemove }: { p: PhonePaper; onRemove: () => void }) {
+  const [sure, setSure] = useState(false);
+  useEffect(() => { if (!sure) return; const t = setTimeout(() => setSure(false), 3000); return () => clearTimeout(t); }, [sure]);
+  return (
+    <li>
+      <span className="lnk-item-score">{p.total ? `${p.score} / ${p.total}` : 'Saved'}</span>
+      <span className="lnk-item-meta">{p.name || clock(p.at)}{p.flags ? ` · ${p.flags} to check` : ''}</span>
+      <span className="lnk-item-state" data-acked={p.synced || undefined}>{p.synced ? <><Ico n="check" s={14} />On laptop</> : 'Sending…'}</span>
+      <button type="button" className="lnk-del" data-sure={sure || undefined} aria-label={sure ? 'Tap again to delete' : 'Delete paper'} onClick={() => (sure ? onRemove() : setSure(true))}>
+        {sure ? 'Delete' : <Ico n="trash" s={16} />}
+      </button>
+    </li>
+  );
+}
+
+/** no link in the address: type the six digits the laptop shows */
+function CodeEntry() {
+  const [code, setCode] = useState('');
+  const input = useRef<HTMLInputElement>(null);
+  const go = (c: string) => { if (/^\d{6}$/.test(c)) location.hash = `ec-${c}`; };
+  return (
+    <div className="wrap g-page lnk-page">
+      <form className="g-empty lnk-card lnk-code" onSubmit={ev => { ev.preventDefault(); go(code); }}>
+        <Ico n="phone" s={30} />
+        <b>Link this phone to your laptop</b>
+        <p>Type the six-digit code from the Scan tab on your laptop, or scan its QR code with your camera.</p>
+        <input ref={input} className="lnk-pin" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={7} aria-label="Six-digit code" placeholder="000 000"
+          value={code.length > 3 ? `${code.slice(0, 3)} ${code.slice(3)}` : code} autoFocus
+          onChange={ev => { const c = ev.target.value.replace(/\D/g, '').slice(0, 6); setCode(c); if (c.length === 6) go(c); }} />
+        <div className="lnk-acts">
+          <button type="submit" className="btn primary" disabled={code.length !== 6}>Link</button>
+          <Link href="/grade/" className="btn ghost">Open Easecan</Link>
+        </div>
+      </form>
     </div>
   );
 }
@@ -119,17 +159,6 @@ export default function LinkPage() {
   }, []);
 
   if (target === undefined) return null;
-  if (!target) {
-    return (
-      <div className="wrap g-page lnk-page">
-        <div className="g-empty lnk-card">
-          <Ico n="qr" s={32} />
-          <b>No link code found</b>
-          <p>Open the Scan tab on your laptop and scan the QR code with your phone’s camera.</p>
-          <Link href="/grade/" className="btn">Open Easecan</Link>
-        </div>
-      </div>
-    );
-  }
+  if (!target) return <CodeEntry />;
   return <LinkedScanner key={`${target.peerId}.${target.token}`} peerId={target.peerId} token={target.token} />;
 }

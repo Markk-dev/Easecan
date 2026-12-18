@@ -10,6 +10,7 @@ import { Logo } from '@/components/Nav';
 import { HIcon } from '@/components/landing/icons';
 import { HeroStage, KeyPanel, ScanPanel, ShadePanel } from '@/components/landing/mocks';
 import { Arrow, DoodlePhone, DoodleSheet, EndDoodles, NumberMark, SketchBox, SketchRule, Underline, WordLoop } from '@/components/landing/sketch-ui';
+import '@/components/grade/grade.css';
 import '@/components/landing/landing.css';
 
 interface InstallEvent extends Event { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
@@ -84,6 +85,14 @@ export default function Landing() {
     return () => { window.clearTimeout(t); window.removeEventListener('scroll', onScroll); window.removeEventListener('resize', onResize); };
   }, []);
 
+  // The closing band's glow drifts only while the band is on screen.
+  useEffect(() => {
+    const end = root.current?.querySelector<HTMLElement>('.lp-end'); if (!end) return;
+    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) end.dataset.on = ''; else delete end.dataset.on; });
+    io.observe(end);
+    return () => io.disconnect();
+  }, []);
+
   // The drawer's cards stick just under the section's heading; the heading's height sets where (--hh in landing.css).
   useEffect(() => {
     const sec = document.getElementById('how'); const head = sec?.querySelector<HTMLElement>('.how-head');
@@ -107,36 +116,78 @@ export default function Landing() {
     return () => document.removeEventListener('click', go);
   }, []);
 
-  // Motion loads after first paint. The Anime.js editor (a development tool for tuning the motion) loads only on
-  // http://localhost:3000/?editor, and before the animations, so it sees every one.
+  // Motion loads after first paint, in a queue, so a phone opening the page has one thing to do at a time: the hero's
+  // intro first (headline, then copy, drawings and picture); once it has settled and the browser is idle, the drawer's
+  // scroll motion; and each looping picture only when it comes near the screen, built then and not before.
+  // The Anime.js editor (a development tool for tuning the motion) loads only on http://localhost:3000/?editor, and
+  // before the animations, so it sees every one.
   useEffect(() => {
     const el = root.current; if (!el) return;
     let dead = false; const undo: (() => void)[] = [];
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const idle = () => new Promise<void>(r => ('requestIdleCallback' in window ? requestIdleCallback(() => r(), { timeout: 1500 }) : setTimeout(r, 200)));
+    const wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
     (async () => {
       if (process.env.NODE_ENV === 'development' && new URLSearchParams(location.search).has('editor')) await import('@animatorkit/editor').catch(() => null);
       const [m, { createScope }] = await Promise.all([import('@/components/landing/motion'), import('animejs')]);
       if (dead) return;
-      if (!reduce) {
-        const hero = createScope({ root: el }).add(() => m.heroIntro()); undo.push(() => hero.revert());
+      if (!reduce) { const hero = createScope({ root: el }).add(() => m.heroIntro()); undo.push(() => hero.revert()); }
+      el.dataset.intro = 'done';
+      // the hero film is set on its first frame now, while the picture is still hidden, and plays after
+      let heroAnims: Anim[] = [];
+      const heroScope = createScope({ root: el }).add(() => { heroAnims = m.heroFilm(); }); undo.push(() => heroScope.revert());
+      const c = ctl.current;
+      if (reduce) heroAnims.forEach(a => a.seek(27500)); // the results, the camera pulled back
+      else {
+        await wait(1300); if (dead) return;
+        c.loops.push({ el: el.querySelector('.hp')!, anims: heroAnims, card: -1, on: false }); c.measure();
+        await wait(500); await idle(); if (dead) return;
         const page = createScope({ root: el }).add(() => m.pageMotion()); undo.push(() => page.revert());
       }
-      el.dataset.intro = 'done';
-      const d: Record<'hero' | 'key' | 'shade' | 'scan', Anim[]> = { hero: [], key: [], shade: [], scan: [] };
-      const loops = createScope({ root: el }).add(() => { d.hero = m.heroLoop(); d.key = m.keyLoop(); d.shade = m.shadeLoop(); d.scan = m.scanLoop(); });
-      undo.push(() => loops.revert());
-      // under reduced motion every picture rests on a finished frame
-      if (reduce) { d.hero.forEach(a => a.seek(3800)); d.key.forEach(a => a.seek(6500)); d.shade.forEach(a => a.seek(10500)); d.scan.forEach(a => a.seek(4700)); return; }
-      const panels = [...el.querySelectorAll('.st-mock')];
-      const c = ctl.current;
-      c.loops = [
-        { el: el.querySelector('.hp')!, anims: d.hero, card: -1, on: false },
-        { el: panels[0], anims: d.key, card: 0, on: false },
-        { el: panels[1], anims: d.shade, card: 1, on: false },
-        { el: panels[2], anims: d.scan, card: 2, on: false },
+
+      const makers: { target: Element | null; card: number; make: () => Anim[]; rest: number }[] = [
+        { target: el.querySelector('.st-mock[data-i="0"]'), card: 0, make: m.keyLoop, rest: 6500 },
+        { target: el.querySelector('.st-mock[data-i="1"]'), card: 1, make: m.shadeLoop, rest: 10500 },
+        { target: el.querySelector('.st-mock[data-i="2"]'), card: 2, make: m.scanLoop, rest: 4700 },
       ];
-      c.measure();
-      undo.push(() => { c.loops.forEach(l => l.anims.forEach(a => a.pause())); c.loops = []; });
+      const build = (k: (typeof makers)[number]) => {
+        let anims: Anim[] = [];
+        const scope = createScope({ root: el }).add(() => { anims = k.make(); });
+        undo.push(() => scope.revert());
+        if (reduce) { anims.forEach(a => a.seek(k.rest)); return; } // under reduced motion every picture rests on a finished frame
+        c.loops.push({ el: k.target!, anims, card: k.card, on: false });
+        c.measure();
+      };
+      const near = new IntersectionObserver(es => {
+        for (const e of es) {
+          if (!e.isIntersecting) continue;
+          near.unobserve(e.target);
+          const k = makers.find(x => x.target === e.target); if (k) idle().then(() => { if (!dead) build(k); });
+        }
+      }, { rootMargin: '60% 0px' });
+      makers.forEach(k => k.target && near.observe(k.target));
+      undo.push(() => { near.disconnect(); c.loops.forEach(l => l.anims.forEach(a => a.pause())); c.loops = []; });
+
+      // Section reveals, each built as its section comes close; one already on screen (a jump from a link) just shows.
+      if (reduce) return;
+      const reveals: { target: Element | null; make: () => unknown }[] = [
+        { target: el.querySelector('#how'), make: m.howReveal },
+        { target: el.querySelector('.st-stack'), make: m.cardsReveal },
+        { target: el.querySelector('#pricing'), make: m.priceReveal },
+        { target: el.querySelector('#faq'), make: m.faqReveal },
+        { target: el.querySelector('.lp-end'), make: m.endReveal },
+      ];
+      const soon = new IntersectionObserver(es => {
+        for (const e of es) {
+          if (!e.isIntersecting) continue;
+          soon.unobserve(e.target);
+          if (e.boundingClientRect.top < window.innerHeight * 0.9) continue;
+          const k = reveals.find(x => x.target === e.target);
+          if (k) { const sc = createScope({ root: el }).add(() => k.make() as (() => void) | undefined); undo.push(() => sc.revert()); }
+        }
+      }, { rootMargin: '0px 0px 70% 0px' });
+      reveals.forEach(k => k.target && soon.observe(k.target));
+      undo.push(() => soon.disconnect());
     })();
     return () => { dead = true; undo.reverse().forEach(f => f()); };
   }, []);
@@ -198,7 +249,7 @@ export default function Landing() {
           </div>
           <div className="pr-grid">
             {PLANS.map(p => (
-              <article key={p.n} className={`pc${p.pop ? ' pop' : ''}`}>
+              <article key={p.n} className={`pc${p.pop ? ' feat' : ''}`}>
                 {p.pop && <SketchBox seed={120} r={20} amp={1.3} over={34} />}
                 {p.pop && <p className="pc-flag"><span className="hand">Most popular</span><Arrow className="pc-arr" w={70} h={46} seed={122} pts={[[4, 10], [30, 6], [54, 16], [62, 40]]} /></p>}
                 <h3>{p.n}</h3>

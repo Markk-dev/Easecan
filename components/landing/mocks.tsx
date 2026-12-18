@@ -1,14 +1,14 @@
-/* The landing page's product pictures, drawn as live HTML and SVG so they stay sharp: the app's results page in the
-   hero, and one panel for each step of the drawer (the teacher highlighting the key in the exam, a student shading
+/* The landing page's product pictures, drawn as live HTML and SVG so they stay sharp: the hero's film (film.tsx,
+   which plays the app itself), and one panel for each step of the drawer (the teacher highlighting the key in the exam, a student shading
    the answer sheet, the phone reading it). Every moving part has a class that motion.ts animates; nothing here moves
    by itself. Each panel sits like a sheet laid on a desk: its top-left corner inside the frame, its right and bottom
    edges running off it. Sizes inside a panel are in --u (the panel's own unit) and the pen and pencil stops in
    motion.ts are in the same unit, so they land on the same bubbles and words at every size. */
 import type { ReactNode } from 'react';
-import { LogoMark } from '@/components/Nav';
 import { HIcon, Highlighter, Pencil } from './icons';
 import { Arrow, SketchBox } from './sketch-ui';
-import { scribble, sketchOval } from './sketch';
+import { HeroFilm } from './film';
+import { scribble } from './sketch';
 
 // ---- the answer sheet both students and the phone see ----
 
@@ -21,8 +21,8 @@ const CORNERS = [[8, 8], [212, 8], [8, 272], [212, 272]];
 
 /** The printed sheet: corner squares the camera finds, the name written in pen, and ten items of four bubbles.
     "shade": items 1 to 5 carry a pencil scribble and fill that motion.ts draws in. "scan": every item is filled,
-    with the rings the reader puts round right and wrong answers. */
-function AnswerSheet({ mode }: { mode: 'shade' | 'scan' }) {
+    with the rings the reader puts round right and wrong answers. "blank": as printed. */
+function AnswerSheet({ mode }: { mode: 'shade' | 'scan' | 'blank' }) {
   return (
     <svg className="as" viewBox="0 0 230 290" aria-hidden focusable="false">
       <rect width="230" height="290" fill="#fff" />
@@ -30,7 +30,7 @@ function AnswerSheet({ mode }: { mode: 'shade' | 'scan' }) {
       <text className="as-t" x="26" y="32">Quiz 3 · Science 7</text>
       <text className="as-l" x="26" y="53">Name</text>
       <path className="as-rule" d="M50 55.5H200" />
-      <text className="as-hand" x="56" y="52">codedbymarkk</text>
+      {mode !== 'blank' && <text className="as-hand" x="56" y="52">codedbymarkk</text>}
       <text className="as-l as-s" x="26" y="72">Shade one bubble for each item.</text>
       {KEY.map((_, q) => (
         <g key={q}>
@@ -58,78 +58,19 @@ function AnswerSheet({ mode }: { mode: 'shade' | 'scan' }) {
   );
 }
 
-// ---- hero: the results page of the app ----
+// ---- hero: a film of the app in use, about 30 s ----
+// One timeline in motion.ts plays it: an exam is dropped in, its key is read, the sheets are printed, a tablet scans
+// one and the laptop shows who passed. A camera layer pans and zooms over the laptop window; the tablet stands in
+// front of it, outside the camera. The screens are stacked and switch when the cursor clicks, the way the app does.
+// Sizes are in em of the window (--e), so the cursor's stops in motion.ts land on the same buttons at every width; on
+// phones the window narrows and the cursor is left out.
 
-const TOPICS = [{ n: 'Cells', p: 48, q: 86 }, { n: 'Plants', p: 52, q: 91 }, { n: 'Heat', p: 41, q: 77 }, { n: 'Planets', p: 36, q: 58 }];
-const PAPERS = [{ id: '2298', s: 19 }, { id: '2290', s: 15 }, { id: '2287', s: 12 }, { id: '2281', s: 17 }, { id: '2279', s: 20 }, { id: '2275', s: 16 }];
-const OVAL = sketchOval(50, 50, 44, 40, 93, { turns: 1.14, tilt: -0.08 });
-
-function Score({ id, s }: { id: string; s: number }) {
-  return (
-    <>
-      <span className="hl-id">{id}</span>
-      <span className="hl-s"><b>{s}</b>/20</span>
-      <span className="hl-bar" data-low={s < 14 || undefined}><i style={{ width: `${s * 5}%` }} /></span>
-    </>
-  );
-}
-
-/** The results page: this quiz against the pretest by topic, the weakest topic circled, and the class's scores. */
-function ResultsPage() {
-  return (
-    <div className="aw" data-ui aria-hidden>
-      <div className="aw-bar-top">
-        <span className="aw-brand"><LogoMark size={20} />Easecan</span>
-        <span className="aw-nav">Exams</span>
-        <span className="aw-off"><i />Works offline</span>
-      </div>
-      <div className="aw-head">
-        <div className="aw-t"><span>Exams /</span><b>Quiz 3 · Science 7</b></div>
-        <div className="aw-tabs"><span>Key</span><span>Sheets</span><span>Scan</span><span data-on>Results</span></div>
-      </div>
-      <div className="aw-body">
-        <div className="hc">
-          <div className="hc-h"><b>Right answers by topic</b><span className="hc-lg"><i className="p" />Pretest<i className="q" />Quiz 3</span></div>
-          <div className="hc-plot">
-            {TOPICS.map((t, i) => (
-              <div key={t.n} className="hc-g">
-                <div className="hc-bars">
-                  <span className="hc-b"><i className="hb hb-p" style={{ height: `${t.p}%` }} /><em className="hv hv-p" style={{ bottom: `${t.p}%` }}>{t.p}%</em></span>
-                  <span className="hc-b">
-                    <i className="hb hb-q" style={{ height: `${t.q}%` }} /><em className="hv hv-q" style={{ bottom: `${t.q}%` }}>{t.q}%</em>
-                    {i === TOPICS.length - 1 && (
-                      <>
-                        <svg className="hc-oval" viewBox="0 0 100 100" preserveAspectRatio="none" style={{ bottom: `calc(${t.q}% - 1.4em)` }}><path d={OVAL} /></svg>
-                        <span className="hc-note" style={{ bottom: `calc(${t.q}% + 4.6em)` }}><span className="hand">review this one</span><i className="hc-cover" /></span>
-                        <Arrow className="hc-arr" w={60} h={50} seed={94} pts={[[6, 8], [30, 14], [46, 30], [50, 46]]} />
-                      </>
-                    )}
-                  </span>
-                </div>
-                <span className="hc-x">{t.n}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="hl">
-          <div className="hl-h"><b>Class 7-Rizal</b><span>32 papers</span></div>
-          <div className="hl-st"><span><b>16.4</b>average</span><span><b>20</b>highest</span><span><b>2</b>to review</span></div>
-          <ul>
-            <li className="hl-row hl-new"><Score id="2301" s={18} /></li>
-            {PAPERS.map(p => <li key={p.id} className="hl-row"><Score {...p} /></li>)}
-          </ul>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** Hero picture: the results page laid in the frame, running off its right and bottom edges. */
+/** Hero picture: the film (film.tsx), in a frame drawn by hand. */
 export function HeroStage({ children }: { children?: ReactNode }) {
   return (
     <div className="hp">
-      <div className="hp-in" role="img" aria-label="Easecan's results page: Quiz 3 against the pretest for four topics, with Planets circled to review, beside the class's scores">
-        <ResultsPage />
+      <div className="hp-in" role="img" aria-label="A short film of Easecan in use: a Word exam is dropped in and its answer key read, a quarter-page sheet picked and printed, a tablet scans a sheet on the table and the laptop's results update">
+        <HeroFilm />
       </div>
       <SketchBox seed={2} r={28} amp={1.6} over={40} />
       {children}

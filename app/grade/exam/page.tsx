@@ -74,7 +74,12 @@ function ExamPage() {
     setPapers(list => list.filter(x => x.id !== paperId));
     setViewing(v => (v === paperId ? null : v));
   }, [setPapers]);
-  const sync = useHostSync(e, papers.length, onSyncedPaper, onSyncedRemove);
+  const sync = useHostSync(e, papers, onSyncedPaper, onSyncedRemove);
+  // a phone that typed the code waits for the teacher, wherever on the exam they are
+  const asking = sync.asking; const allowRef = useRef(sync.allow); allowRef.current = sync.allow;
+  useEffect(() => {
+    if (asking) toast(`${asking} wants to link`, { body: 'It typed this laptop’s code.', action: { label: 'Allow', run: () => allowRef.current() } });
+  }, [asking]);
   const keyed = e ? e.exam.questions.filter(q => q.kind !== 'open' && e.key[q.n]?.length).length : 0;
   // open on the key while unfinished, then on the answer sheet until papers have been scanned; decided once
   useEffect(() => {

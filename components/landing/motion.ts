@@ -8,16 +8,18 @@
    8.7, 12, 15.3 and 18.61 across and 16, 20.52, 25.04, 29.56 and 34.08 down. */
 import { createTimeline, cubicBezier, onScroll, animate, splitText, stagger, svg } from 'animejs';
 
-/** Headline, copy, the two drawings beside it and the picture below. Plays once, on load. */
+/** Plays once, on load, in order of reading: the headline settles first, then the copy under it, then the drawings
+    beside it and the underline, and last the picture below. Nothing else on the page starts until this is done
+    (page.tsx). */
 export function heroIntro() {
   const title = splitText('.lp-title', { words: { wrap: 'clip' }, chars: false });
   const tl = createTimeline({ id: 'Hero intro' });
-  tl.add(title.words, { id: 'Title words', y: { from: '110%', to: '0%' }, duration: 1000, ease: cubicBezier(.3, 0, .3, 1), delay: stagger(45) }, 100);
-  tl.add('.dd-fill', { id: 'Drawing colour', opacity: { from: 0, to: 1 }, scale: { from: .86, to: 1 }, duration: 700, ease: 'out(3)', delay: stagger(60) }, 300);
-  tl.add(svg.createDrawable('.dd-l'), { id: 'Drawings draw', draw: ['0 0', '0 1'], duration: 700, ease: 'inOut(2)', delay: stagger(28) }, 450);
-  tl.add('.lp-fade', { id: 'Copy in', opacity: { from: 0, to: 1 }, y: { from: 16, to: 0 }, duration: 800, ease: 'out(3)', delay: stagger(90) }, 450);
-  tl.add(svg.createDrawable('.ul-line'), { id: 'Underline draw', draw: ['0 0', '0 1'], duration: 650, ease: 'inOut(2)', delay: stagger(240) }, 900);
-  tl.add('.hp', { id: 'Picture rise', opacity: { from: 0, to: 1 }, y: { from: 40, to: 0 }, duration: 1200, ease: cubicBezier(.3, 0, .3, 1) }, 550);
+  tl.add(title.words, { id: 'Title words', y: { from: '110%', to: '0%' }, duration: 900, ease: cubicBezier(.3, 0, .3, 1), delay: stagger(45) }, 80);
+  tl.add('.lp-fade', { id: 'Copy in', opacity: { from: 0, to: 1 }, y: { from: 14, to: 0 }, duration: 700, ease: 'out(3)', delay: stagger(90) }, 520);
+  tl.add(svg.createDrawable('.ul-line'), { id: 'Underline draw', draw: ['0 0', '0 1'], duration: 600, ease: 'inOut(2)', delay: stagger(240) }, 950);
+  tl.add('.dd-fill', { id: 'Drawing colour', opacity: { from: 0, to: 1 }, scale: { from: .86, to: 1 }, duration: 650, ease: 'out(3)', delay: stagger(60) }, 1050);
+  tl.add(svg.createDrawable('.dd-l'), { id: 'Drawings draw', draw: ['0 0', '0 1'], duration: 650, ease: 'inOut(2)', delay: stagger(28) }, 1150);
+  tl.add('.hp', { id: 'Picture rise', opacity: { from: 0, to: 1 }, y: { from: 32, to: 0 }, duration: 1000, ease: cubicBezier(.3, 0, .3, 1) }, 1100);
   tl.init();
   return () => title.revert();
 }
@@ -30,30 +32,179 @@ export function pageMotion() {
   animate('.st-card[data-i="1"] .st-shade', { id: 'Card 2 dim', opacity: { from: 0, to: .45 }, ease: 'linear', autoplay: onScroll({ id: 'Card 2 dim observer', target: '.st-card[data-i="2"]', enter: 'end start', leave: '22% start', sync: .9 }) });
 }
 
-/** Hero, about 6 s: the pretest bars rise, then this quiz's, the weakest topic is circled and noted by hand, and the
-    newest paper joins the list. Then everything sinks back for the next round. */
-export function heroLoop() {
-  const oval = svg.createDrawable('.hc-oval path');
-  const arrow = svg.createDrawable('.hc-arr path');
-  const tl = createTimeline({ id: 'Hero results', loop: true, autoplay: false });
-  tl.add('.hb-p', { id: 'Pretest bars rise', scaleY: { from: 0, to: 1 }, duration: 750, ease: 'out(3)', delay: stagger(90) }, 0);
-  tl.add('.hv-p', { id: 'Pretest values', opacity: { from: 0, to: 1 }, y: { from: '.6em', to: '0em' }, duration: 380, ease: 'out(2)', delay: stagger(90) }, 450);
-  tl.add('.hb-q', { id: 'Quiz bars rise', scaleY: { from: 0, to: 1 }, duration: 850, ease: 'out(3)', delay: stagger(110) }, 750);
-  tl.add('.hv-q', { id: 'Quiz values', opacity: { from: 0, to: 1 }, y: { from: '.6em', to: '0em' }, scale: { from: .8, to: 1 }, duration: 420, ease: 'outBack(1.7)', delay: stagger(110) }, 1300);
-  tl.add(oval, { id: 'Weak topic circled', draw: ['0 0', '0 1'], duration: 700, ease: 'inOut(2)' }, 2050);
-  tl.add('.hc-cover', { id: 'Note written', scaleX: { from: 1, to: 0 }, duration: 750, ease: 'inOut(1.3)' }, 2450);
-  tl.add('.hl-new', { id: 'New paper in', opacity: { from: 0, to: 1 }, x: { from: '-.8em', to: '0em' }, duration: 450, ease: 'out(3)' }, 2700);
-  tl.add('.hl-new .hl-bar i', { id: 'New paper bar', scaleX: { from: 0, to: 1 }, duration: 650, ease: 'out(3)' }, 2850);
-  tl.add(arrow, { id: 'Note arrow', draw: ['0 0', '0 1'], duration: 450, ease: 'inOut(2)' }, 3100);
-  tl.add('.hb', { id: 'Bars sink', scaleY: { to: 0 }, duration: 450, ease: 'in(2)', delay: stagger(30) }, 5400);
-  tl.add('.hv', { id: 'Values out', opacity: { to: 0 }, duration: 260 }, 5400);
-  tl.add(oval, { id: 'Circle wipes', draw: { to: '1 1' }, duration: 320 }, 5400);
-  tl.add(arrow, { id: 'Arrow wipes', draw: { to: '1 1' }, duration: 320 }, 5400);
-  tl.add('.hc-note', { id: 'Note out', opacity: { from: 1, to: 0 }, duration: 260 }, 5400);
-  tl.add('.hl-new', { id: 'New paper out', opacity: { to: 0 }, duration: 260 }, 5450);
-  tl.set('.hc-cover', { id: 'Note cover reset', scaleX: 1 }, 5900);
-  tl.set('.hc-note', { id: 'Note back', opacity: 1 }, 5900);
-  tl.add({ id: 'Hero results rest', duration: 150 });
+/** Hero film, about 30 s, on a loop, played in the app itself (film.tsx): a Word exam is dragged onto the exams page and
+    read; its key fills in; a click on Answer sheet, a quarter sheet is picked and printed. The shot pans right, blurred
+    on its way, onto the printed sheet on a table, and pulls slowly back: it was the camera of a tablet held over it,
+    running the app's scanner. The guides lock on, the paper flies into the island and the score shows; Next, and the
+    tablet is slid away. The shot pans back to the laptop, where the results take the new paper in. A click on Exams
+    goes back to the start, so the last frame is the first. The laptop's camera holds its transform-origin still and
+    scales about it; the cursor's stops are in the app's px (1280 x 800). */
+export function heroFilm() {
+  const tl = createTimeline({ id: 'Hero film', loop: true, autoplay: false });
+
+  // the pan's blur is off until the pans (a set's value would otherwise show from the start)
+  tl.set(['.fm-slide', '.fm-tslide'], { id: 'No blur at start', filter: 'none' }, 0);
+
+  // the camera over the laptop
+  tl.add('.fm-cam', { id: 'Cam to page', scale: { from: 1, to: 1.12 }, transformOrigin: { from: '50% 0%', to: '50% 0%' }, duration: 2000, ease: 'inOut(3)' }, 300);
+  tl.add('.fm-cam', { id: 'Cam to add exam', scale: { to: 1.35 }, transformOrigin: { to: '100% 0%' }, duration: 1100, ease: 'inOut(3)' }, 2450);
+  tl.add('.fm-cam', { id: 'Cam to key', scale: { to: 1.1 }, transformOrigin: { to: '50% 0%' }, duration: 1100, ease: 'inOut(3)' }, 3700);
+  tl.add('.fm-cam', { id: 'Cam to answer sheet', scale: { to: 1.3 }, transformOrigin: { to: '100% 0%' }, duration: 900, ease: 'inOut(3)' }, 7000);
+  tl.add('.fm-cam', { id: 'Cam to size', transformOrigin: { to: '0% 0%' }, duration: 1000, ease: 'inOut(3)' }, 8350);
+  tl.add('.fm-cam', { id: 'Cam to preview', scale: { to: 1.2 }, transformOrigin: { to: '100% 0%' }, duration: 1100, ease: 'inOut(3)' }, 10450);
+  tl.add('.fm-cam', { id: 'Cam to print', scale: { to: 1.3 }, transformOrigin: { to: '0% 0%' }, duration: 900, ease: 'inOut(3)' }, 11800);
+  tl.set('.fm-cam', { id: 'Cam over results', scale: 1.06, transformOrigin: '50% 0%' }, 15000);
+  tl.add('.fm-cam', { id: 'Cam to stats', scale: { to: 1.2 }, transformOrigin: { to: '50% 0%' }, duration: 1000, ease: 'inOut(3)' }, 24800);
+  tl.add('.fm-cam', { id: 'Cam to new paper', scale: { to: 1.15 }, transformOrigin: { to: '40% 0%' }, duration: 900, ease: 'inOut(3)' }, 25700);
+  tl.add('.fm-cam', { id: 'Cam pulls back', scale: { to: 1 }, transformOrigin: { to: '50% 0%' }, duration: 1000, ease: 'inOut(3)' }, 27600);
+
+  // the note written over the film, one for each part
+  tl.add('.fm-note[data-n="1"]', { id: 'Note 1 in', opacity: { from: 0, to: 1 }, y: { from: '.3em', to: '0em' }, duration: 500, ease: 'out(3)' }, 400);
+  tl.add('.fm-note[data-n="1"]', { id: 'Note 1 out', opacity: { to: 0 }, duration: 300, ease: 'in(2)' }, 3400);
+  tl.add('.fm-note[data-n="2"]', { id: 'Note 2 in', opacity: { from: 0, to: 1 }, y: { from: '.3em', to: '0em' }, duration: 500, ease: 'out(3)' }, 4300);
+  tl.add('.fm-note[data-n="2"]', { id: 'Note 2 out', opacity: { to: 0 }, duration: 300, ease: 'in(2)' }, 7900);
+  tl.add('.fm-note[data-n="3"]', { id: 'Note 3 in', opacity: { from: 0, to: 1 }, y: { from: '.3em', to: '0em' }, duration: 500, ease: 'out(3)' }, 8700);
+  tl.add('.fm-note[data-n="3"]', { id: 'Note 3 out', opacity: { to: 0 }, duration: 300, ease: 'in(2)' }, 12900);
+  tl.add('.fm-note[data-n="4"]', { id: 'Note 4 in', opacity: { from: 0, to: 1 }, y: { from: '.3em', to: '0em' }, duration: 500, ease: 'out(3)' }, 16400);
+  tl.add('.fm-note[data-n="4"]', { id: 'Note 4 out', opacity: { to: 0 }, duration: 300, ease: 'in(2)' }, 21900);
+  tl.add('.fm-note[data-n="5"]', { id: 'Note 5 in', opacity: { from: 0, to: 1 }, y: { from: '.3em', to: '0em' }, duration: 500, ease: 'out(3)' }, 25000);
+  tl.add('.fm-note[data-n="5"]', { id: 'Note 5 out', opacity: { to: 0 }, duration: 300, ease: 'in(2)' }, 28500);
+
+  // 1. the exams page: a Word file is dragged over it, the app's drop cover shows, and the file is read
+  tl.add(['.fm-cur', '.fm-file'], { id: 'File dragged in', x: { from: '1520px', to: '640px' }, y: { from: '760px', to: '372px' }, duration: 1450, ease: 'inOut(3)' }, 600);
+  tl.add('.fm-drop', { id: 'Drop cover in', opacity: { from: 0, to: 1 }, duration: 260, ease: 'out(2)' }, 1500);
+  tl.add('.fm-cur', { id: 'Drop press', scale: [1, .82, 1], duration: 300, ease: 'inOut(2)' }, 2150);
+  tl.add('.fm-file', { id: 'File drops', opacity: { from: 1, to: 0 }, scale: { from: 1, to: .4 }, duration: 320, ease: 'in(2)' }, 2200);
+  tl.add('.fm-drop', { id: 'Drop cover out', opacity: { to: 0 }, duration: 220 }, 2380);
+  tl.add('.fm-add', { id: 'Add exam out', opacity: { from: 1, to: 0 }, duration: 150 }, 2450);
+  tl.add('.fm-busy', { id: 'Reading in', opacity: { from: 0, to: 1 }, duration: 150 }, 2450);
+  tl.add('.fm-cur', { id: 'Cursor waits', x: { to: '900px' }, y: { to: '330px' }, duration: 900, ease: 'inOut(3)' }, 2500);
+  tl.add('.fs-lib', { id: 'Library out', opacity: { from: 1, to: 0 }, duration: 160 }, 3650);
+
+  // 2. the exam opens on its key, and the answers marked in the file fill it in
+  tl.add('.fs-key', { id: 'Key in', opacity: { from: 0, to: 1 }, duration: 160 }, 3650);
+  tl.add('.fs-key .fs-sc', { id: 'Key scrolls', y: { from: '0px', to: '-170px' }, duration: 900, ease: 'inOut(3)' }, 3900);
+  tl.add('.fm-k1 .k-opt[aria-pressed=true]', { id: 'Key fills', opacity: { from: 0, to: 1 }, scale: { from: .5, to: 1 }, duration: 340, ease: 'outBack(2.2)', delay: stagger(220) }, 4650);
+  tl.add('.fm-k0 .k-bar', { id: 'Not keyed out', opacity: { from: 1, to: 0 }, duration: 200 }, 6950);
+  tl.add('.fm-k1 .k-bar', { id: 'All keyed in', opacity: { from: 0, to: 1 }, duration: 260 }, 6950);
+  tl.add('.fm-cur', { id: 'Cursor to answer sheet', x: { to: '1097px' }, y: { to: '88px' }, duration: 800, ease: 'inOut(3)' }, 7250);
+  tl.add('.fm-cur', { id: 'Answer sheet press', scale: [1, .82, 1], duration: 260, ease: 'inOut(2)' }, 8100);
+  tl.set('.fm-tap', { id: 'Ring on answer sheet', x: '1097px', y: '88px' }, 8050);
+  tl.add('.fm-tap', { id: 'Answer sheet ring', opacity: [0, .9, 0], scale: { from: .4, to: 1.5 }, duration: 520, ease: 'out(2)' }, 8100);
+  tl.add('.fs-key', { id: 'Key out', opacity: { to: 0 }, duration: 160 }, 8250);
+
+  // 3. the answer sheet: a quarter sheet is picked, and printed
+  tl.add('.fs-sheet', { id: 'Sheet in', opacity: { from: 0, to: 1 }, duration: 160 }, 8250);
+  tl.add('.fs-sheet .fs-sc', { id: 'Sheet scrolls to size', y: { from: '0px', to: '-150px' }, duration: 800, ease: 'inOut(3)' }, 8500);
+  tl.add('.fm-cur', { id: 'Cursor to quarter', x: { to: '356px' }, y: { to: '224px' }, duration: 1000, ease: 'inOut(3)' }, 8950);
+  tl.add('.fm-cur', { id: 'Quarter press', scale: [1, .82, 1], duration: 260, ease: 'inOut(2)' }, 10050);
+  tl.set('.fm-tap', { id: 'Ring on quarter', x: '356px', y: '224px' }, 10000);
+  tl.add('.fm-tap', { id: 'Quarter ring', opacity: [0, .9, 0], scale: { from: .4, to: 1.5 }, duration: 520, ease: 'out(2)' }, 10050);
+  tl.add('.fm-s0', { id: 'Whole sheet out', opacity: { from: 1, to: 0 }, duration: 160 }, 10150);
+  tl.add('.fm-s1', { id: 'Quarter sheet in', opacity: { from: 0, to: 1 }, duration: 160 }, 10150);
+  tl.add('.fs-sheet .fs-sc', { id: 'Sheet scrolls to print', y: { to: '-330px' }, duration: 900, ease: 'inOut(3)' }, 11750);
+  tl.add('.fm-cur', { id: 'Cursor to print', x: { to: '297px' }, y: { to: '345px' }, duration: 800, ease: 'inOut(3)' }, 11900);
+  tl.add('.fm-cur', { id: 'Print press', scale: [1, .82, 1], duration: 260, ease: 'inOut(2)' }, 12800);
+  tl.set('.fm-tap', { id: 'Ring on print', x: '297px', y: '345px' }, 12750);
+  tl.add('.fm-tap', { id: 'Print ring', opacity: [0, .9, 0], scale: { from: .4, to: 1.5 }, duration: 520, ease: 'out(2)' }, 12800);
+  tl.add('.fm-s1 .s-print .btn', { id: 'Print pressed', scale: [1, .95, 1], duration: 280, ease: 'inOut(2)' }, 12800);
+
+  // 4. a pan to the right, blurred along its way, onto the printed sheet on the table: the tablet's camera, close up
+  tl.add('#fm-pan feGaussianBlur', { id: 'Pan blur', stdDeviation: ['0 0', '16 0', '0 0'], duration: 1400, ease: 'inOut(2)' }, 13100);
+  tl.set(['.fm-slide', '.fm-tslide'], { id: 'Blur on', filter: 'url(#fm-pan)' }, 13100);
+  tl.add('.fm-slide', { id: 'Laptop pans away', x: { from: '0%', to: '-100%' }, duration: 1400, ease: 'inOut(3)' }, 13100);
+  tl.add('.fm-tslide', { id: 'Table pans in', x: { from: '100%', to: '0%' }, duration: 1400, ease: 'inOut(3)' }, 13100);
+  tl.set(['.fm-slide', '.fm-tslide'], { id: 'Blur off', filter: 'none' }, 14510);
+  // the laptop gets ready for the way back while it is out of the shot
+  tl.set('.fs-sheet', { id: 'Sheet section left', opacity: 0 }, 15000);
+  tl.set('.fs-res', { id: 'Results waiting', opacity: 1 }, 15000);
+  tl.set('.fm-cur', { id: 'Cursor off the window', x: '1520px', y: '760px' }, 15000);
+  tl.set('.fm-k1 .k-opt[aria-pressed=true]', { id: 'Key empty again', opacity: 0, scale: .5 }, 15000);
+  tl.set('.fm-k0 .k-bar', { id: 'Not keyed back', opacity: 1 }, 15000);
+  tl.set('.fm-k1 .k-bar', { id: 'All keyed hidden', opacity: 0 }, 15000);
+  tl.set('.fs-key .fs-sc', { id: 'Key at top', y: '0px' }, 15000);
+  tl.set('.fm-s0', { id: 'Whole sheet back', opacity: 1 }, 15000);
+  tl.set('.fm-s1', { id: 'Quarter sheet hidden', opacity: 0 }, 15000);
+  tl.set('.fs-sheet .fs-sc', { id: 'Sheet at top', y: '0px' }, 15000);
+  tl.set('.fm-add', { id: 'Add exam back', opacity: 1 }, 15000);
+  tl.set('.fm-busy', { id: 'Reading hidden', opacity: 0 }, 15000);
+  tl.set('.fm-file', { id: 'File back', x: '1520px', y: '760px', opacity: 1, scale: 1 }, 15000);
+
+  // 5. the slow pull back: the tablet, held over the sheet, running the scanner
+  tl.add('.fm-tlayer', { id: 'Tablet pulls back', scale: { from: 1.85, to: 1 }, duration: 3300, ease: 'inOut(2)' }, 14550);
+  tl.add('.fm-table', { id: 'Table pulls back', scale: { from: 1.45, to: 1 }, duration: 3300, ease: 'inOut(2)' }, 14550);
+  tl.add(['.fm .cam-top', '.fm .fm-isl'], { id: 'Scanner shows', opacity: { from: 0, to: 1 }, duration: 500, ease: 'out(2)' }, 16500);
+  tl.add('.fm .fm-guides', { id: 'Guides show', opacity: { from: 0, to: 1 }, duration: 400, ease: 'out(2)' }, 16800);
+  tl.add('.fm-tab', { id: 'Hand drifts', x: { from: '0%', to: '.6%' }, y: { from: '0%', to: '-.8%' }, rotate: { from: 0, to: -.6 }, duration: 1400, ease: 'inOut(2)' }, 16700);
+  tl.add('.fm-tab', { id: 'Hand steadies', x: { to: '0%' }, y: { to: '0%' }, rotate: { to: 0 }, duration: 900, ease: 'inOut(2)' }, 18100);
+  tl.add('.fm .fm-guides', { id: 'Guides close in', scale: { from: 1.16, to: 1 }, duration: 800, ease: 'inOut(2)' }, 17900);
+  tl.add('.fm-guides i', { id: 'Guides lock', borderColor: { from: 'rgba(255, 255, 255, .45)', to: '#c96442' }, borderTopWidth: { from: '3px', to: '4px' }, borderLeftWidth: { from: '3px', to: '4px' }, duration: 220 }, 18700);
+  tl.add('.fm-pill > i', { id: 'Dot steady', backgroundColor: { from: 'rgba(255, 255, 255, .55)', to: '#c96442' }, duration: 220 }, 18700);
+  tl.add('.fm-h1', { id: 'Hint point out', opacity: { from: 1, to: 0 }, duration: 150 }, 18700);
+  tl.add('.fm-h2', { id: 'Hint hold in', opacity: [0, 1, 1, 0], duration: 750 }, 18750);
+  tl.add('.fm .fm-guides', { id: 'Guides hold', scale: [1, 1.015, 1], duration: 450, ease: 'inOut(2)' }, 18900);
+  tl.add('.fm-h3', { id: 'Hint reading', opacity: [0, 1, 1, 0], duration: 1000, ease: 'linear' }, 19450);
+  tl.add('.fm-feed', { id: 'Feed dims', filter: { from: 'brightness(1) saturate(1)', to: 'brightness(.42) saturate(.6)' }, duration: 350, ease: 'out(2)' }, 19450);
+  tl.add('.fm-flash', { id: 'Freeze flash', opacity: [0, .55, 0], duration: 360, ease: 'out(2)' }, 19450);
+  tl.set('.fm-shot', { id: 'Picture taken', opacity: 1 }, 19500);
+  tl.add('.fm .fm-guides', { id: 'Guides go', opacity: { to: 0 }, duration: 220 }, 19550);
+  tl.add('.fm-shot', { id: 'Paper flies to island', y: { from: '0%', to: '-62%' }, scale: { from: 1, to: .1 }, duration: 700, ease: 'inOut(3)' }, 19800);
+  tl.add('.fm-shot', { id: 'Paper lands', opacity: { to: 0 }, duration: 150 }, 20380);
+  tl.add('.fm-pill', { id: 'Pill makes room', opacity: { from: 1, to: 0 }, duration: 120 }, 20450);
+  tl.add('.fm .fm-isl', { id: 'Island opens', width: { from: '211px', to: '340px' }, height: { from: '44px', to: '124px' }, y: { from: '0px', to: '56px' }, borderRadius: { from: '22px', to: '26px' }, duration: 520, ease: 'outBack(1.2)' }, 20450);
+  tl.add('.fm-feed', { id: 'Feed back', filter: { to: 'brightness(1) saturate(1)' }, duration: 400, ease: 'inOut(2)' }, 20500);
+  tl.add('.fm .fm-got', { id: 'Score in', opacity: { from: 0, to: 1 }, y: { from: '-6px', to: '0px' }, duration: 320, ease: 'out(3)' }, 20650);
+  tl.add('.fm-ring', { id: 'Score ring', '--p': { from: 0, to: 80 }, duration: 700, ease: 'out(3)' }, 20700);
+  tl.add('.fm-c1', { id: 'Count was', opacity: { from: 1, to: 0 }, duration: 200 }, 20750);
+  tl.add('.fm-c2', { id: 'Count now', opacity: { from: 0, to: 1 }, duration: 200 }, 20800);
+  tl.add('.fm-ptap', { id: 'Next tapped', opacity: [0, .9, 0], scale: { from: .4, to: 1.6 }, duration: 560, ease: 'out(2)' }, 21500);
+  tl.add('.fm-next', { id: 'Next pressed', scale: [1, .95, 1], duration: 260, ease: 'inOut(2)' }, 21500);
+  tl.add('.fm .fm-got', { id: 'Score out', opacity: { to: 0 }, duration: 150 }, 21750);
+  tl.add('.fm .fm-isl', { id: 'Island closes', width: { to: '211px' }, height: { to: '44px' }, y: { to: '0px' }, borderRadius: { to: '22px' }, duration: 420, ease: 'inOut(3)' }, 21800);
+  tl.add('.fm-pill', { id: 'Pill back', opacity: { to: 1 }, duration: 200 }, 22050);
+  tl.add('.fm-h4', { id: 'Hint next sheet', opacity: { from: 0, to: 1 }, duration: 200 }, 22050);
+  tl.add('.fm-pill > i', { id: 'Dot waits', backgroundColor: { to: 'rgba(255, 255, 255, .55)' }, duration: 200 }, 22050);
+  tl.add('.fm-tab', { id: 'Tablet slides away', y: { from: '0%', to: '125%' }, duration: 950, ease: 'inOut(3)' }, 22350);
+
+  // 6. back to the laptop: the results take the new paper in
+  tl.add('#fm-pan feGaussianBlur', { id: 'Pan back blur', stdDeviation: ['0 0', '16 0', '0 0'], duration: 1400, ease: 'inOut(2)' }, 23450);
+  tl.set(['.fm-slide', '.fm-tslide'], { id: 'Blur on again', filter: 'url(#fm-pan)' }, 23450);
+  tl.add('.fm-slide', { id: 'Laptop pans back', x: { from: '-100%', to: '0%' }, duration: 1400, ease: 'inOut(3)' }, 23450);
+  tl.add('.fm-tslide', { id: 'Table pans away', x: { from: '0%', to: '100%' }, duration: 1400, ease: 'inOut(3)' }, 23450);
+  tl.set(['.fm-slide', '.fm-tslide'], { id: 'Blur off again', filter: 'none' }, 24860);
+  tl.add('.fm-r0', { id: 'Results before out', opacity: { from: 1, to: 0 }, duration: 160 }, 25050);
+  tl.add('.fm-r1', { id: 'Results now in', opacity: { from: 0, to: 1 }, duration: 160 }, 25050);
+  tl.add('.fm-r1 .r-stats dd', { id: 'Numbers take it in', scale: [1, 1.08, 1], duration: 420, ease: 'inOut(2)', delay: stagger(70) }, 25150);
+  tl.add('.fs-res .fs-sc', { id: 'Results scroll', y: { from: '0px', to: '-420px' }, duration: 1000, ease: 'inOut(3)' }, 25700);
+  tl.add('.fm-r1 .st-dot[aria-label^="Abad"]', { id: 'New dot', scale: { from: 0, to: 1 }, duration: 450, ease: 'outBack(2.4)' }, 26500);
+  tl.add('.fm-r1 .r-row:first-child', { id: 'New paper row', height: { from: '0px', to: '54px' }, paddingTop: { from: '0px', to: '8px' }, paddingBottom: { from: '0px', to: '8px' }, opacity: { from: 0, to: 1 }, duration: 520, ease: 'inOut(3)' }, 26500);
+  tl.add('.fm-r1 .r-row:first-child', { id: 'New paper glows', backgroundColor: ['rgba(201, 100, 66, 0)', 'rgba(201, 100, 66, .14)', 'rgba(201, 100, 66, 0)'], duration: 1400, ease: 'inOut(2)' }, 26900);
+  tl.add('.fm-cur', { id: 'Cursor to exams', x: { to: '169px' }, y: { to: '30px' }, duration: 1050, ease: 'inOut(3)' }, 27650);
+  tl.add('.fm-cur', { id: 'Exams press', scale: [1, .82, 1], duration: 260, ease: 'inOut(2)' }, 28750);
+  tl.set('.fm-tap', { id: 'Ring on exams', x: '169px', y: '30px' }, 28700);
+  tl.add('.fm-tap', { id: 'Exams ring', opacity: [0, .9, 0], scale: { from: .4, to: 1.5 }, duration: 520, ease: 'out(2)' }, 28750);
+  tl.add('.fs-res', { id: 'Results out', opacity: { to: 0 }, duration: 160 }, 28900);
+  tl.add('.fs-lib', { id: 'Library back', opacity: { to: 1 }, duration: 160 }, 28900);
+  tl.add('.fm-cur', { id: 'Cursor goes for the next file', x: { to: '1520px' }, y: { to: '760px' }, duration: 1100, ease: 'inOut(2)' }, 29250);
+  // the tablet, the table and the results go back while they are out of the shot
+  tl.set('.fm-tab', { id: 'Tablet back', y: '0%', x: '0%', rotate: 0 }, 25000);
+  tl.set('.fm-tlayer', { id: 'Tablet close again', scale: 1.85 }, 25000);
+  tl.set('.fm-table', { id: 'Table close again', scale: 1.45 }, 25000);
+  tl.set(['.fm .cam-top', '.fm .fm-isl'], { id: 'Scanner hidden', opacity: 0 }, 25000);
+  tl.set('.fm-guides i', { id: 'Guides loose', borderColor: 'rgba(255, 255, 255, .45)', borderTopWidth: '3px', borderLeftWidth: '3px' }, 25000);
+  tl.set('.fm .fm-guides', { id: 'Guides open', scale: 1.16, opacity: 0 }, 25000);
+  tl.set('.fm-shot', { id: 'Picture gone', opacity: 0, y: '0%', scale: 1 }, 25000);
+  tl.set('.fm-h1', { id: 'Hint point back', opacity: 1 }, 25000);
+  tl.set('.fm-h4', { id: 'Hint next hidden', opacity: 0 }, 25000);
+  tl.set('.fm-ring', { id: 'Ring empty', '--p': 0 }, 25000);
+  tl.set('.fm-c1', { id: 'Count was back', opacity: 1 }, 25000);
+  tl.set('.fm-c2', { id: 'Count now hidden', opacity: 0 }, 25000);
+  tl.set('.fm-r0', { id: 'Results before back', opacity: 1 }, 29400);
+  tl.set('.fm-r1', { id: 'Results now hidden', opacity: 0 }, 29400);
+  tl.set('.fm-r1 .st-dot[aria-label^="Abad"]', { id: 'New dot hidden', scale: 0 }, 29400);
+  tl.set('.fm-r1 .r-row:first-child', { id: 'New row folded', height: '0px', paddingTop: '0px', paddingBottom: '0px', opacity: 0 }, 29400);
+  tl.set('.fs-res .fs-sc', { id: 'Results at top', y: '0px' }, 29400);
+  tl.add({ id: 'Hero film rest', duration: 50 });
   tl.init();
   return [tl];
 }
@@ -183,4 +334,75 @@ export function scanLoop() {
   tl.add({ id: 'Scan and mark rest', duration: 150 });
   tl.init();
   return [tl];
+}
+
+/* Section reveals. Each plays once, as its section comes up the screen: the heading rises word by word, the copy
+   follows, and the hand-drawn lines draw themselves in. page.tsx builds each one only when its section is close, and
+   not at all when the section is already in view (a jump from a link) or the visitor asks for less motion. */
+
+/** How it works: the heading and the loop under "scan it". */
+export function howReveal() {
+  const h = splitText('#how-h', { words: { wrap: 'clip' }, chars: false });
+  const tl = createTimeline({ id: 'How reveal', autoplay: onScroll({ id: 'How reveal observer', target: '#how', enter: '85% start', leave: 'start end', sync: 'play none', repeat: false }) });
+  tl.add(h.words, { id: 'How words', y: { from: '110%', to: '0%' }, duration: 800, ease: cubicBezier(.3, 0, .3, 1), delay: stagger(50) }, 0);
+  tl.add('.how-in p', { id: 'How copy', opacity: { from: 0, to: 1 }, y: { from: 12, to: 0 }, duration: 600, ease: 'out(3)' }, 350);
+  tl.add(svg.createDrawable('.wl-svg path'), { id: 'Scan it circled', draw: ['0 0', '0 1'], duration: 700, ease: 'inOut(2)' }, 650);
+  tl.init();
+  return () => h.revert();
+}
+
+/** Each step card: its outline is drawn round it, its number circled, as the card slides up. */
+export function cardsReveal() {
+  const t1 = createTimeline({ id: 'Card 1 reveal', autoplay: onScroll({ id: 'Card 1 reveal observer', target: '.st-card[data-i="0"]', enter: '90% start', leave: 'start end', sync: 'play none', repeat: false }) });
+  t1.add(svg.createDrawable('.st-card[data-i="0"] > .sk path'), { id: 'Card 1 outline', draw: ['0 0', '0 1'], duration: 1100, ease: 'inOut(2)' }, 0);
+  t1.add(svg.createDrawable('.st-card[data-i="0"] .nm path'), { id: 'Card 1 number', draw: ['0 0', '0 1'], duration: 650, ease: 'inOut(2)' }, 300);
+  t1.init();
+  const t2 = createTimeline({ id: 'Card 2 reveal', autoplay: onScroll({ id: 'Card 2 reveal observer', target: '.st-card[data-i="1"]', enter: '90% start', leave: 'start end', sync: 'play none', repeat: false }) });
+  t2.add(svg.createDrawable('.st-card[data-i="1"] > .sk path'), { id: 'Card 2 outline', draw: ['0 0', '0 1'], duration: 1100, ease: 'inOut(2)' }, 0);
+  t2.add(svg.createDrawable('.st-card[data-i="1"] .nm path'), { id: 'Card 2 number', draw: ['0 0', '0 1'], duration: 650, ease: 'inOut(2)' }, 300);
+  t2.init();
+  const t3 = createTimeline({ id: 'Card 3 reveal', autoplay: onScroll({ id: 'Card 3 reveal observer', target: '.st-card[data-i="2"]', enter: '90% start', leave: 'start end', sync: 'play none', repeat: false }) });
+  t3.add(svg.createDrawable('.st-card[data-i="2"] > .sk path'), { id: 'Card 3 outline', draw: ['0 0', '0 1'], duration: 1100, ease: 'inOut(2)' }, 0);
+  t3.add(svg.createDrawable('.st-card[data-i="2"] .nm path'), { id: 'Card 3 number', draw: ['0 0', '0 1'], duration: 650, ease: 'inOut(2)' }, 300);
+  t3.init();
+}
+
+/** Pricing: the heading, then the three plans pop up one by one; the popular one is outlined by hand, flagged, and
+    its rule drawn. */
+export function priceReveal() {
+  const h = splitText('#price-h', { words: { wrap: 'clip' }, chars: false });
+  const tl = createTimeline({ id: 'Price reveal', autoplay: onScroll({ id: 'Price reveal observer', target: '#pricing', enter: '85% start', leave: 'start end', sync: 'play none', repeat: false }) });
+  tl.add(h.words, { id: 'Price words', y: { from: '110%', to: '0%' }, duration: 800, ease: cubicBezier(.3, 0, .3, 1), delay: stagger(45) }, 0);
+  tl.add('.pr-head p', { id: 'Price copy', opacity: { from: 0, to: 1 }, y: { from: 12, to: 0 }, duration: 600, ease: 'out(3)' }, 300);
+  tl.add('.pc', { id: 'Plans pop', opacity: { from: 0, to: 1 }, y: { from: 28, to: 0 }, scale: { from: .96, to: 1 }, duration: 700, ease: 'outBack(1.4)', delay: stagger(120) }, 450);
+  tl.add(svg.createDrawable('.pc.feat > .sk path'), { id: 'Popular outlined', draw: ['0 0', '0 1'], duration: 1000, ease: 'inOut(2)' }, 800);
+  tl.add('.pc-flag .hand', { id: 'Popular flag', opacity: { from: 0, to: 1 }, scale: { from: .6, to: 1 }, rotate: { from: -8, to: 0 }, duration: 500, ease: 'outBack(1.8)' }, 1250);
+  tl.add(svg.createDrawable('.pc-arr path'), { id: 'Flag arrow', draw: ['0 0', '0 1'], duration: 500, ease: 'inOut(2)' }, 1450);
+  tl.add(svg.createDrawable('.pc.feat .pc-rule path'), { id: 'Popular rule', draw: ['0 0', '0 1'], duration: 600, ease: 'inOut(2)' }, 1100);
+  tl.init();
+  return () => h.revert();
+}
+
+/** Questions: the heading, then the hand-drawn rules between the questions, top to bottom. */
+export function faqReveal() {
+  const h = splitText('#faq-h', { words: { wrap: 'clip' }, chars: false });
+  const tl = createTimeline({ id: 'FAQ reveal', autoplay: onScroll({ id: 'FAQ reveal observer', target: '#faq', enter: '85% start', leave: 'start end', sync: 'play none', repeat: false }) });
+  tl.add(h.words, { id: 'FAQ words', y: { from: '110%', to: '0%' }, duration: 800, ease: cubicBezier(.3, 0, .3, 1), delay: stagger(50) }, 0);
+  tl.add('.faq-side p', { id: 'FAQ copy', opacity: { from: 0, to: 1 }, y: { from: 12, to: 0 }, duration: 600, ease: 'out(3)' }, 300);
+  tl.add(svg.createDrawable('.faq-list .sk-rule path'), { id: 'FAQ rules', draw: ['0 0', '0 1'], duration: 700, ease: 'inOut(2)', delay: stagger(70) }, 250);
+  tl.add('.faq-row dt', { id: 'FAQ questions', opacity: { from: 0, to: 1 }, x: { from: -10, to: 0 }, duration: 500, ease: 'out(3)', delay: stagger(70) }, 350);
+  tl.init();
+  return () => h.revert();
+}
+
+/** The closing band: the last call rises, the doodles are drawn, the buttons pop. */
+export function endReveal() {
+  const h = splitText('#end-h', { words: { wrap: 'clip' }, chars: false });
+  const tl = createTimeline({ id: 'End reveal', autoplay: onScroll({ id: 'End reveal observer', target: '.end-cta', enter: '90% start', leave: 'start end', sync: 'play none', repeat: false }) });
+  tl.add(h.words, { id: 'End words', y: { from: '110%', to: '0%' }, duration: 850, ease: cubicBezier(.3, 0, .3, 1), delay: stagger(60) }, 0);
+  tl.add('.end-cta p', { id: 'End copy', opacity: { from: 0, to: 1 }, y: { from: 12, to: 0 }, duration: 600, ease: 'out(3)' }, 350);
+  tl.add('.end-btns', { id: 'End buttons', opacity: { from: 0, to: 1 }, y: { from: 14, to: 0 }, scale: { from: .92, to: 1 }, duration: 600, ease: 'outBack(1.6)' }, 500);
+  tl.add(svg.createDrawable('.ed path'), { id: 'End doodles', draw: ['0 0', '0 1'], duration: 1100, ease: 'inOut(2)', delay: stagger(150) }, 300);
+  tl.init();
+  return () => h.revert();
 }

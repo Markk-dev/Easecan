@@ -3,6 +3,7 @@
    this many questions is not offered: its bubbles would be too small to fill neatly and read reliably. Several sheets
    go on one page with light cut lines; the preview shows one sheet, or the printed page, and zooms in place. */
 import { ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import Ico from '@/components/icons';
 import { fitLine, GradeExam, HEAD_MAX, layoutOf, SUB_MAX } from '@/lib/omr/store';
 import { pageCssSize, pageSvg, PaperId, PAPERS, sheetSvg, SheetLayout, stockOf, STOCKS } from '@/lib/omr/sheet';
@@ -15,7 +16,7 @@ const ZOOMS = [1, 1.5, 2, 3, 4];
     double click zooms to that spot and back, Ctrl + wheel or a trackpad pinch zooms smoothly. Zoomed in, the paper is
     dragged with the mouse, or scrolled with a finger. */
 function Preview({ ratio, reset, bar, children }: { ratio: number; reset: string; bar: ReactNode; children: ReactNode }) {
-  const stage = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null); const box = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState(0); // the paper's width when it fits, in px
   const [z, setZ] = useState(1); const zr = useRef(1); zr.current = z;
   const drag = useRef<{ x: number; y: number; l: number; t: number } | null>(null);
@@ -34,10 +35,21 @@ function Preview({ ratio, reset, bar, children }: { ratio: number; reset: string
   const zoomTo = (to: number, cx?: number, cy?: number) => {
     const el = stage.current; if (!el) return;
     const nz = Math.min(4, Math.max(1, Math.round(to * 100) / 100)); if (nz === zr.current) return;
-    const r = el.getBoundingClientRect(); const px = (cx ?? r.left + r.width / 2) - r.left, py = (cy ?? r.top + r.height / 2) - r.top;
-    const fx = (el.scrollLeft + px) / el.scrollWidth, fy = (el.scrollTop + py) / el.scrollHeight;
-    zr.current = nz; setZ(nz);
-    requestAnimationFrame(() => { el.scrollLeft = fx * el.scrollWidth - px; el.scrollTop = fy * el.scrollHeight - py; });
+    const r = el.getBoundingClientRect(); const px = (cx ?? r.left + r.width / 2), py = (cy ?? r.top + r.height / 2);
+    const b = box.current; if (!b) return;
+    b.getAnimations().forEach(a => a.cancel());
+    const b0 = b.getBoundingClientRect(); const fx = (px - b0.left) / b0.width, fy = (py - b0.top) / b0.height; // the point, as a share of the paper
+    const from = zr.current; zr.current = nz;
+    // the new size is laid out at once and scrolled so the same spot of the paper is under the point; only the look of
+    // the change is eased, as a scale about that spot
+    flushSync(() => setZ(nz));
+    const b1 = b.getBoundingClientRect();
+    el.scrollLeft += b1.left + fx * b1.width - px; el.scrollTop += b1.top + fy * b1.height - py;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    // the scale origin that makes the first frame exactly the old view, even where scrolling stopped at an edge
+    const b2 = b.getBoundingClientRect(); const k = from / nz;
+    const ox = (b0.left - b2.left) / (1 - k), oy = (b0.top - b2.top) / (1 - k);
+    b.animate([{ transform: `scale(${from / nz})`, transformOrigin: `${ox}px ${oy}px` }, { transform: 'none', transformOrigin: `${ox}px ${oy}px` }], { duration: 260, easing: 'cubic-bezier(.22, 1, .36, 1)' });
   };
   useEffect(() => {
     const el = stage.current; if (!el) return;
@@ -61,7 +73,7 @@ function Preview({ ratio, reset, bar, children }: { ratio: number; reset: string
         onPointerDown={ev => { const el = stage.current; if (!el || zr.current <= 1 || ev.pointerType !== 'mouse' || ev.button) return; drag.current = { x: ev.clientX, y: ev.clientY, l: el.scrollLeft, t: el.scrollTop }; el.setPointerCapture(ev.pointerId); }}
         onPointerMove={ev => { const d = drag.current, el = stage.current; if (!d || !el) return; el.scrollLeft = d.l - (ev.clientX - d.x); el.scrollTop = d.t - (ev.clientY - d.y); }}
         onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
-        <div className="s-canvas"><div className="s-fitbox" style={{ width: fit * z || undefined }}>{children}</div></div>
+        <div className="s-canvas"><div ref={box} className="s-fitbox" style={{ width: fit * z || undefined, visibility: fit ? undefined : 'hidden' }}>{children}</div></div>
       </div>
     </>
   );

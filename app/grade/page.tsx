@@ -96,6 +96,7 @@ export default function GradeHome() {
           <input ref={input} type="file" hidden accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={e => { const f = e.target.files?.[0]; if (f) importFile(f); e.target.value = ''; }} />
         </div>
       </header>
+      <Link href="/grade/link/" className="g-linkphone"><Ico n="phone" s={19} /><span><b>Scanning for a laptop?</b> Link this phone with its code</span><Ico n="right" s={17} /></Link>
 
       <div className="g-lib">
         <aside className="g-folders" aria-label="Folders">
