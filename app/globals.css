@@ -503,7 +503,7 @@ a.sr:focus {
   }
 }
 
-/* buttons, drawn as the landing page draws them: an ink edge, a hard ink shadow, a corner radius a little uneven. Hover
+/* buttons, drawn as the landing page draws them: an ink edge, a shallow hard ink shadow, a corner radius a little uneven. Hover
    lifts the button off its shadow; a press sets it down on it. One clay (primary) button per view; ghost for the rest. */
 .btn {
   --h: 40px;
@@ -526,19 +526,19 @@ a.sr:focus {
   white-space: nowrap;
   text-decoration: none;
   cursor: pointer;
-  box-shadow: 2px 2px 0 var(--sh);
+  box-shadow: 1.5px 1.5px 0 var(--sh);
   -webkit-tap-highlight-color: transparent;
   transition: transform .18s var(--ease-out), box-shadow .18s var(--ease-out), background-color .18s, color .18s;
 }
 
 .btn:hover {
-  transform: translate(-1px, -1px);
-  box-shadow: 3px 3px 0 var(--sh);
+  transform: translate(-.5px, -.5px);
+  box-shadow: 2px 2px 0 var(--sh);
 }
 
 .btn:active {
   transform: translate(1px, 1px);
-  box-shadow: 1px 1px 0 var(--sh);
+  box-shadow: .5px .5px 0 var(--sh);
   transition-duration: .08s;
 }
 
@@ -1137,7 +1137,7 @@ textarea.input {
     border: 1.5px solid var(--ink);
     border-radius: 20px 22px 19px 21px / 21px 19px 22px 20px;
     background: #fffdf8;
-    box-shadow: 3px 3px 0 var(--ink);
+    box-shadow: 2px 2px 0 var(--ink);
   }
 
   .dock-link {

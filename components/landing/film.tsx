@@ -49,7 +49,7 @@ const BLANK = sample(false, 'folio'), KEYED = sample(true, 'folio'), QUARTER = s
 
 /** the paper the tablet scans: items 6 and 9 wrong, 8 of 10 */
 const MARKS = ['B', 'C', 'A', 'C', 'B', 'A', 'A', 'C', 'B', 'B'];
-const NAMES = ['Abad, Mia', 'Aquino, Paolo', 'Bautista, Carlo', 'Castillo, Ana', 'Cruz, Jose', 'Dela Cruz, Bea', 'Del Rosario, Ken', 'Domingo, Lea',
+const NAMES = ['codedbymarkk', 'Esguerra, Paolo', 'Fajardo, Carlo', 'Ilagan, Ana', 'Cruz, Jose', 'Dela Cruz, Bea', 'Del Rosario, Ken', 'Domingo, Lea',
   'Flores, Marco', 'Garcia, Rina', 'Gomez, Leo', 'Hernandez, Ivy', 'Lopez, Gab', 'Manalo, Trisha', 'Marquez, Jun', 'Mendoza, Kyla', 'Navarro, Enzo',
   'Ocampo, Joy', 'Pascual, Nico', 'Perez, Sam', 'Ramos, Lia', 'Reyes, Miguel', 'Rivera, Dani', 'Santos, Ella', 'Santiago, Kim', 'Soriano, Raf',
   'Tan, Chloe', 'Torres, Ivan', 'Valdez, Faye', 'Villanueva, Jao', 'Yap, Clara', 'Zamora, Luis'];
@@ -75,8 +75,10 @@ function pen(svg: string, name: string) {
   if (!at) return svg;
   return svg.replace('</svg>', `<text class="fm-pen" x="${at.x + 15}" y="${at.y - 0.6}" font-size="${(QL.pitch * 1.05).toFixed(2)}">${name}</text></svg>`);
 }
-const SHEET = pen(sheetSvg(QL, { fills: Object.fromEntries(MARKS.map((m, i) => [i + 1, [m]])) }), 'Mia Abad');
-const SHEET_B = pen(sheetSvg(QL, { fills: { 1: ['B'], 2: ['C'], 3: ['A'], 4: ['C'], 5: ['B'], 6: ['B'], 7: ['A'] } }), 'Paolo A.');
+const SHEET = pen(sheetSvg(QL, { fills: Object.fromEntries(MARKS.map((m, i) => [i + 1, [m]])) }), 'codedbymarkk');
+const SHEET_B = pen(sheetSvg(QL, { fills: { 1: ['B'], 2: ['C'], 3: ['A'], 4: ['C'], 5: ['B'], 6: ['B'], 7: ['A'] } }), 'danni');
+const SHEET_C = pen(sheetSvg(QL, { fills: { 1: ['B'], 2: ['C'], 3: ['A'], 4: ['C'], 5: ['B'], 6: ['A'], 7: ['A'], 8: ['C'], 9: ['B'], 10: ['B'] } }), 'Ana I.');
+const SHEET_D = pen(sheetSvg(QL, { fills: { 1: ['B'], 2: ['C'], 3: ['D'] } }), 'Jose C.');
 const SHEET_BLANK = sheetSvg(QL);
 
 const noop = () => {};
@@ -240,38 +242,8 @@ function ResultsScreen() {
   );
 }
 
-// ---- the table: wood in the sun, the leaves of a plant by the window, the printed sheets, a pencil ----
+// ---- the table: the printed sheets and a pencil, on the hero's own ground ----
 
-/** fronds of a palm by the window, as their shadow; drawn once, in a 1000 × 600 box */
-const FRONDS = (() => {
-  const out: { cx: number; cy: number; rx: number; ry: number; a: number }[] = [];
-  const stems: { d: string }[] = [];
-  const frond = (x0: number, y0: number, a0: number, len: number, bend: number, n: number) => {
-    const pt = (t: number) => { const a = a0 + bend * t; return [x0 + Math.cos(a) * len * t, y0 + Math.sin(a) * len * t, a] as const; };
-    const [x1, y1] = pt(0.5), [x2, y2] = pt(1);
-    stems.push({ d: `M${x0} ${y0}Q${x1.toFixed(1)} ${y1.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}` });
-    for (let i = 1; i <= n; i++) {
-      const t = i / (n + 1); const [x, y, a] = pt(t); const l = len * (0.17 + 0.16 * Math.sin(Math.PI * t));
-      for (const s of [-1, 1]) {
-        const la = a + s * (0.95 - 0.35 * t);
-        out.push({ cx: x + Math.cos(la) * l * 0.5, cy: y + Math.sin(la) * l * 0.5, rx: l * 0.5, ry: l * 0.085 + 3, a: (la * 180) / Math.PI });
-      }
-    }
-  };
-  frond(1060, -40, 2.35, 520, 0.5, 13);
-  frond(1040, 120, 2.75, 470, -0.35, 12);
-  frond(900, -80, 1.95, 430, 0.6, 11);
-  frond(-60, 520, -0.55, 420, -0.3, 11);
-  return { out, stems };
-})();
-function Leaves({ className }: { className: string }) {
-  return (
-    <svg className={className} viewBox="0 0 1000 600" preserveAspectRatio="xMidYMid slice" aria-hidden focusable="false">
-      {FRONDS.stems.map((s, i) => <path key={i} d={s.d} />)}
-      {FRONDS.out.map((l, i) => <ellipse key={i} cx={l.cx.toFixed(1)} cy={l.cy.toFixed(1)} rx={l.rx.toFixed(1)} ry={l.ry.toFixed(1)} transform={`rotate(${l.a.toFixed(1)} ${l.cx.toFixed(1)} ${l.cy.toFixed(1)})`} />)}
-    </svg>
-  );
-}
 function PencilArt({ className }: { className: string }) {
   return (
     <svg className={className} viewBox="0 0 300 22" aria-hidden focusable="false">
@@ -284,37 +256,49 @@ function PencilArt({ className }: { className: string }) {
 }
 const sheet = (html: string) => ({ __html: html });
 
-/** the table the tablet is held over */
-function Table() {
+/** the sheets on the table, placed in the hero's own coordinates (landing.css). They are drawn twice, on the table and
+    in the tablet's camera, so what the camera shows is always what lies under it. */
+function Sheets() {
   return (
-    <div className="fm-wood tb-scene">
-      <div className="tb-p tb-p1" dangerouslySetInnerHTML={sheet(SHEET_BLANK)} />
-      <div className="tb-p tb-p2" dangerouslySetInnerHTML={sheet(SHEET_B)} />
+    <>
+      <div className="tb-p tb-bg tb-p3" dangerouslySetInnerHTML={sheet(SHEET_C)} />
+      <div className="tb-p tb-bg tb-p1" dangerouslySetInnerHTML={sheet(SHEET_BLANK)} />
+      <div className="tb-p tb-bg tb-p4" dangerouslySetInnerHTML={sheet(SHEET_D)} />
+      <div className="tb-p tb-bg tb-p2" dangerouslySetInnerHTML={sheet(SHEET_B)} />
       <div className="tb-p tb-main" dangerouslySetInnerHTML={sheet(SHEET)} />
       <PencilArt className="tb-pencil" />
-      <i className="tb-sun" />
-      <Leaves className="tb-leaves" />
-    </div>
+    </>
   );
 }
 
-/** what the tablet's camera sees: the sheet close up on the same table */
+/** what the tablet's camera sees: the same table from a little above, so a little smaller (--m), moving against the
+    hand that holds it. Its ground is the hero's own, drawn large; it shows once the pan has stopped (while the shot
+    pans, the hero's ground shows through the screen, so the ground never moves). The guides and the picture taken sit
+    on the sheet as the camera shows it. */
 function Feed() {
   return (
-    <div className="fm-wood fm-feed">
-      <div className="tb-p fd-p2" dangerouslySetInnerHTML={sheet(SHEET_B)} />
-      <div className="tb-p fm-fsheet" dangerouslySetInnerHTML={sheet(SHEET)} />
-      <i className="tb-sun" />
-      <Leaves className="fd-leaves" />
+    <div className="fd-move">
+      <div className="fm-feed">
+        <i className="fd-bg" /><i className="fd-dots" />
+        <Sheets />
+      </div>
+      <i className="fd-dim" />
+      <div className="fd-ui">
+        <div className="cam-guides fm-guides" data-found="false"><i /><i /><i /><i /></div>
+        <div className="tb-p fm-shot" dangerouslySetInnerHTML={sheet(SHEET)} />
+      </div>
     </div>
   );
 }
 
-/** the tablet, running the app's scanner (components/grade/Scanner.tsx) on the link page */
+/** the tablet, running the app's scanner (components/grade/Scanner.tsx) on the link page, its camera's picture under
+    the scanner's controls */
 function Tablet() {
   return (
     <div className="fm-tab">
       <div className="tb-screen">
+        <Feed />
+        <i className="fm-flash" />
         <div className="tb-app">
           <div className="cam fm-camui" data-phase="find">
             <div className="cam-top">
@@ -331,13 +315,7 @@ function Tablet() {
                 <div className="isl-two"><button type="button" className="isl-next fm-next" tabIndex={-1}>Next<Ico n="right" s={18} /><i className="fm-ptap" /></button></div>
               </div>
             </div>
-            <div className="cam-stage">
-              <Feed />
-              <i className="fm-flash" />
-              <div className="cam-guides fm-guides" data-found="false"><i /><i /><i /><i /></div>
-              <div className="tb-p fm-shot" dangerouslySetInnerHTML={sheet(SHEET)} />
-            </div>
-            <div className="cam-bot"><span className="cam-count fm-count"><span className="fm-c1">31 sent</span><span className="fm-c2">32 sent</span></span><span /></div>
+            <div className="cam-stage" />
           </div>
         </div>
       </div>
@@ -351,7 +329,6 @@ const NOTES = ['drop in your Word exam', 'the key is read for you', 'pick a size
 export function HeroFilm() {
   return (
     <div className="fm" aria-hidden inert>
-      <svg className="fm-defs" focusable="false"><filter id="fm-pan" x="-15%" y="0%" width="130%" height="100%"><feGaussianBlur stdDeviation="0 0" /></filter></svg>
       <div className="fm-slide">
         <div className="fm-cam">
           <div className="fm-desk">
@@ -372,7 +349,7 @@ export function HeroFilm() {
         </div>
       </div>
       <div className="fm-tslide">
-        <div className="fm-table"><Table /></div>
+        <div className="fm-table"><Sheets /></div>
         <div className="fm-tlayer"><Tablet /></div>
       </div>
       <div className="fm-notes hand">{NOTES.map((n, i) => <span key={n} className="fm-note" data-n={i + 1}>{n}</span>)}</div>

@@ -1,51 +1,51 @@
 'use client';
 /* The camera scanner, in four beats.
-   1. Find: a small copy of the frame, about six times a second, is searched for the corner markers only. Nothing else
-      runs, so the phone stays cool and the preview smooth while the teacher lines the sheet up. The corner guides snap
-      to the sheet as it is found.
-   2. Freeze: once the whole sheet has held still over four searches (about half a second), the picture freezes and that one frame is
+   1. Find: about ten times a second a small copy of the frame (cut and shrunk on the GPU, its pixels read in the worker)
+      is searched for the corner markers, and only markers that sit where one sheet's markers sit are kept, so a filled
+      bubble or the next sheet on an uncut page never pulls the guides away. Once the sheet is found, only the part of
+      the frame around it is searched, at a finer scale. One missed look does not drop the guides.
+   2. Freeze: once the whole sheet has held still for about half a second, the picture freezes and that one frame is
       read at full size, once.
    3. Receive: the sheet lifts off the frozen picture and flies up into the island at the top, which opens with the
       score, the way a phone receives a file. A warning (the same marks as an earlier paper, part of the sheet unread)
       shows there too, never in a toast over the camera.
    4. Next: nothing is read again until Next is tapped, and then not the same sheet: the scanner waits for the view to
       change (or for different marks), so a sheet still in view is never saved twice. */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Ico from '@/components/icons';
 import { GradeExam, layoutOf, Paper, passMark, scorePaper } from '@/lib/omr/store';
-import type { Found, ScanResult } from '@/lib/omr/scan';
+import type { ScanResult, Track } from '@/lib/omr/scan';
 import { toast } from '@/lib/toast';
-import { beep, Reader, sigOf } from './reader';
+import { beep, Frame, Reader, sigOf } from './reader';
 
 type Pt = [number, number];
 type Box = { q: [Pt, Pt, Pt, Pt]; cx: number; cy: number; size: number };
 type Phase = 'start' | 'find' | 'read' | 'got' | 'fail' | 'partial';
 export interface Saved { paper: Paper; dup: Paper | null }
 
-const FIND_SIDE = 1024;  // the long side of the small frame searched for markers
-const FIND_EVERY = 160;  // ms between searches, at most
-const READ_SIDE = 3840;  // the long side of the frame read in full
-const MIN_FREEZE = 600;  // ms the picture stays frozen, at least, so the moment reads as a capture
+const TRACK_SIDE = 720;   // the long side of the whole frame searched, while no sheet is held
+const NEAR_SIDE = 800;    // the long side of the part of the frame around a held sheet
+const TRACK_EVERY = 90;   // ms between looks, at most
+const STEADY_MS = 450;    // the sheet holds still this long before it is read
+const MIN_PX_MM = 3;      // camera pixels per millimetre the full read needs; farther away, the teacher is asked to come closer
+const READ_SIDE = 3840;   // the long side of the frame read in full
+const MIN_FREEZE = 600;   // ms the picture stays frozen, at least, so the moment reads as a capture
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
-/** The sheet's outline from the markers found, in video pixels, once enough of it is in view: a top marker, a bottom
-    marker and four in all. Its corners come from the four corner markers when all four are seen, else from the box
-    around every marker found. */
-function sheetBox(found: Found[], f: number): Box | null {
-  const by = new Map<number, Found>(); found.filter(m => m.dist <= 1).forEach(m => { if (!by.has(m.id) || m.dist < by.get(m.id)!.dist) by.set(m.id, m); });
-  const ids = [...by.keys()];
-  if (ids.length < 4 || !ids.some(i => i <= 2) || !ids.some(i => i >= 5)) return null;
-  const sc = (p: Pt): Pt => [p[0] * f, p[1] * f];
-  let q: [Pt, Pt, Pt, Pt];
-  if (by.has(0) && by.has(2) && by.has(5) && by.has(7)) q = [sc(by.get(0)!.corners[0] as Pt), sc(by.get(2)!.corners[1] as Pt), sc(by.get(7)!.corners[2] as Pt), sc(by.get(5)!.corners[3] as Pt)];
-  else {
-    const all = [...by.values()].flatMap(m => m.corners as Pt[]).map(sc);
-    const x0 = Math.min(...all.map(p => p[0])), x1 = Math.max(...all.map(p => p[0])), y0 = Math.min(...all.map(p => p[1])), y1 = Math.max(...all.map(p => p[1]));
-    q = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
-  }
+const boxOf = (q: Pt[]): Box => {
   const cx = q.reduce((s, p) => s + p[0], 0) / 4, cy = q.reduce((s, p) => s + p[1], 0) / 4;
-  const size = Math.hypot(q[2][0] - q[0][0], q[2][1] - q[0][1]);
-  return { q, cx, cy, size };
+  return { q: q as Box['q'], cx, cy, size: Math.hypot(q[2][0] - q[0][0], q[2][1] - q[0][1]) };
+};
+/** a piece of the video, shrunk to ow × oh: an ImageBitmap made on the GPU where the browser can (its pixels are read in
+    the worker), else read here through a small canvas */
+let bitmaps = typeof createImageBitmap === 'function' && typeof OffscreenCanvas !== 'undefined';
+async function grab(v: HTMLVideoElement, c: HTMLCanvasElement, sx: number, sy: number, sw: number, sh: number, ow: number, oh: number): Promise<Frame> {
+  if (bitmaps) {
+    try { return { bitmap: await createImageBitmap(v, sx, sy, sw, sh, { resizeWidth: ow, resizeHeight: oh, resizeQuality: 'medium' }), w: ow, h: oh }; }
+    catch { bitmaps = false; }
+  }
+  c.width = ow; c.height = oh; const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(v, sx, sy, sw, sh, 0, 0, ow, oh);
+  return { img: g.getImageData(0, 0, ow, oh) };
 }
 const moved = (a: Box, b: Box, k: number) => Math.hypot(a.cx - b.cx, a.cy - b.cy) > a.size * k || Math.abs(a.size - b.size) > a.size * k;
 
@@ -66,6 +66,7 @@ export default function Scanner({ e, reader, linked, count, save, undo, review, 
   const phaseRef = useRef<Phase>('start');
   const go = useCallback((p: Phase) => { phaseRef.current = p; setPhase(p); }, []);
   const eRef = useRef(e); eRef.current = e;
+  const layout = useMemo(() => layoutOf(e), [e]); const LRef = useRef(layout); LRef.current = layout; // sent to the worker once, not every frame
   const saveRef = useRef(save); saveRef.current = save;
   const lastSig = useRef(''); const lastBox = useRef<Box | null>(null);
   const clear = useRef<{ box: Box; until: number } | null>(null); // after Next: wait for the view to change
@@ -79,7 +80,7 @@ export default function Scanner({ e, reader, linked, count, save, undo, review, 
   }, []);
 
   /** the four corner guides: on the sheet when it is found, else on a resting frame the sheet's shape */
-  const placeGuides = useCallback((box: Box | null) => {
+  const placeGuides = useCallback((box: Box | null, found = !!box) => {
     const g = guides.current, el = stage.current; if (!g || !el) return;
     let pts: Pt[];
     if (box) { // a little outside the markers, so the guides frame them rather than cover them
@@ -90,7 +91,7 @@ export default function Scanner({ e, reader, linked, count, save, undo, review, 
       const h = Math.min(H * 0.72, (W * 0.78) * (L.h / L.w)), w = h * (L.w / L.h);
       pts = [[(W - w) / 2, (H - h) / 2], [(W + w) / 2, (H - h) / 2], [(W + w) / 2, (H + h) / 2], [(W - w) / 2, (H + h) / 2]];
     }
-    g.dataset.found = box ? 'true' : 'false';
+    g.dataset.found = found ? 'true' : 'false';
     [...g.children].forEach((c, i) => {
       const [x, y] = pts[i]; const a = pts[(i + 1) % 4], b = pts[(i + 3) % 4];
       const ang = Math.atan2(a[1] - y, a[0] - x) * 180 / Math.PI;
@@ -107,10 +108,12 @@ export default function Scanner({ e, reader, linked, count, save, undo, review, 
     document.body.dataset.cam = '';
     (async () => {
       try {
-        const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
+        const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: 30 } } });
         if (!alive) { s.getTracks().forEach(t => t.stop()); return; }
         stream.current = s; const v = video.current!; v.srcObject = s; await v.play();
-        const track = s.getVideoTracks()[0]; const caps = (track.getCapabilities?.() || {}) as MediaTrackCapabilities & { zoom?: { min: number; max: number; step: number }; torch?: boolean };
+        const track = s.getVideoTracks()[0]; const caps = (track.getCapabilities?.() || {}) as MediaTrackCapabilities & { zoom?: { min: number; max: number; step: number }; torch?: boolean; focusMode?: string[] };
+        // keep refocusing as the sheet comes closer: a soft picture is what makes marks hard to find
+        if (caps.focusMode?.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] }).catch(() => {});
         if (caps.zoom && caps.zoom.max > caps.zoom.min) setZoom({ ...caps.zoom, v: (track.getSettings() as { zoom?: number }).zoom || caps.zoom.min });
         if (caps.torch) setTorch(false);
         setHint('Point at an answer sheet'); placeGuides(null); go('find');
@@ -137,13 +140,14 @@ export default function Scanner({ e, reader, linked, count, save, undo, review, 
     t.getContext('2d')!.drawImage(v, sx, sy, sw, sh, 0, 0, t.width, t.height);
     const [l, tp] = toStage([sx, sy]); const [r, b] = toStage([sx + sw, sy + sh]);
     Object.assign(t.style, { left: `${l}px`, top: `${tp}px`, width: `${r - l}px`, height: `${b - tp}px`, opacity: '1', transform: 'none' });
-    // the full frame, read once
+    // the full frame, read once (its pixels read in the worker where the browser allows)
     const W = v.videoWidth, H = v.videoHeight; const f = Math.min(1, READ_SIDE / Math.max(W, H));
-    const c = document.createElement('canvas'); c.width = Math.round(W * f); c.height = Math.round(H * f);
-    const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(v, 0, 0, c.width, c.height);
-    const img = g.getImageData(0, 0, c.width, c.height); c.width = c.height = 0;
+    const c = document.createElement('canvas');
     let r0: ScanResult | null = null;
-    try { [r0] = await Promise.all([reader.scan(img, layoutOf(eRef.current)), sleep(MIN_FREEZE)]); } catch { r0 = null; }
+    try {
+      const frame = await grab(v, c, 0, 0, W, H, Math.round(W * f), Math.round(H * f)); c.width = c.height = 0;
+      [r0] = await Promise.all([reader.scan(frame, LRef.current), sleep(MIN_FREEZE)]);
+    } catch { r0 = null; }
     if (phaseRef.current !== 'read') return;
     const res = r0;
     if (!res || !res.ok) return fail(res?.reason ? 'Could not read it. Hold the sheet flat, in good light.' : 'Could not read it. Try again a little closer.');
@@ -194,33 +198,50 @@ export default function Scanner({ e, reader, linked, count, save, undo, review, 
     setHint('Show the next sheet'); go('find');
   };
 
-  // find: a small frame, a few times a second, markers only; one search in flight at a time
+  // find: a small frame about ten times a second, one look in flight at a time; around the sheet once it is held
   useEffect(() => {
-    let alive = true; let still = 0; let prev: Box | null = null;
-    const small = document.createElement('canvas'); const ctx = small.getContext('2d', { willReadFrequently: true })!;
+    let alive = true; let pass = 0; let miss = 0; let since = 0; let looks = 0; let prev: Box | null = null;
+    const small = document.createElement('canvas');
+    const drop = () => { since = 0; looks = 0; prev = null; setSteady(0); };
     (async () => {
       while (alive) {
         const t0 = performance.now();
         const v = video.current;
         if (phaseRef.current !== 'find' || document.hidden || !v || v.readyState < 2 || !v.videoWidth) { await sleep(150); continue; }
-        const W = v.videoWidth, H = v.videoHeight; const k = Math.min(1, FIND_SIDE / Math.max(W, H));
-        small.width = Math.round(W * k); small.height = Math.round(H * k); ctx.drawImage(v, 0, 0, small.width, small.height);
-        let found: Found[] = [];
-        try { found = await reader.find(ctx.getImageData(0, 0, small.width, small.height)); } catch { /* try the next frame */ }
+        const W = v.videoWidth, H = v.videoHeight; const held = miss === 0 ? lastBox.current : null;
+        let sx = 0, sy = 0, sw = W, sh = H;
+        if (held) {
+          const xs = held.q.map(p => p[0]), ys = held.q.map(p => p[1]), pad = held.size * 0.14;
+          sx = Math.max(0, Math.floor(Math.min(...xs) - pad)); sy = Math.max(0, Math.floor(Math.min(...ys) - pad));
+          sw = Math.min(W, Math.ceil(Math.max(...xs) + pad)) - sx; sh = Math.min(H, Math.ceil(Math.max(...ys) + pad)) - sy;
+          if (sw < 64 || sh < 64) { sx = 0; sy = 0; sw = W; sh = H; }
+        }
+        const k = Math.min(1, (held ? NEAR_SIDE : TRACK_SIDE) / Math.max(sw, sh));
+        let t: Track | null = null;
+        try { t = await reader.track(await grab(v, small, sx, sy, sw, sh, Math.max(1, Math.round(sw * k)), Math.max(1, Math.round(sh * k))), LRef.current, pass); } catch { /* try the next frame */ }
         if (!alive) break;
         if (phaseRef.current !== 'find') continue;
-        const box = sheetBox(found, 1 / k);
-        lastBox.current = box; placeGuides(box);
-        const cl = clear.current;
-        if (cl && (!box || moved(cl.box, box, 0.25) || Date.now() > cl.until)) clear.current = null;
-        if (!box) { still = 0; prev = null; setSteady(0); setHint(found.length ? 'Fit the whole sheet in view' : clear.current ? 'Show the next sheet' : 'Point at an answer sheet'); }
-        else if (clear.current) { still = 0; setSteady(0); setHint('Show the next sheet'); }
-        else {
-          still = prev && !moved(prev, box, 0.02) ? still + 1 : 0; prev = box; setSteady(still);
-          setHint('Hold still…');
-          if (still >= 3) { still = 0; prev = null; setSteady(0); capture(box); }
+        const box = t?.quad ? boxOf(t.quad.map((p): Pt => [sx + p[0] / k, sy + p[1] / k])) : null;
+        if (!box) {
+          // one look that misses keeps the guides where they were; the next searches the whole frame, the low-contrast way
+          miss++; pass++;
+          if (miss >= 3 || !lastBox.current) { if (miss >= 3) clear.current = null; lastBox.current = null; placeGuides(null); drop(); setHint(t?.seen ? 'Fit the whole sheet in view' : clear.current ? 'Show the next sheet' : 'Point at an answer sheet'); }
+        } else {
+          miss = 0; lastBox.current = box;
+          const cl = clear.current;
+          if (cl && (moved(cl.box, box, 0.25) || Date.now() > cl.until)) clear.current = null;
+          const near = t!.pxPerMm / k >= MIN_PX_MM;
+          placeGuides(box, t!.ok);
+          if (clear.current) { drop(); setHint('Show the next sheet'); }
+          else if (!t!.ok) { drop(); setHint('Fit the whole sheet in view'); }
+          else if (!near) { drop(); setHint('Move a little closer'); }
+          else {
+            if (!prev || moved(prev, box, 0.02)) { since = performance.now(); looks = 0; }
+            prev = box; looks++; setSteady(looks); setHint('Hold still…');
+            if (looks >= 3 && performance.now() - since >= STEADY_MS) { drop(); capture(box); }
+          }
         }
-        const wait = FIND_EVERY - (performance.now() - t0); if (wait > 0) await sleep(wait);
+        const wait = TRACK_EVERY - (performance.now() - t0); if (wait > 0) await sleep(wait);
       }
     })();
     return () => { alive = false; small.width = small.height = 0; };

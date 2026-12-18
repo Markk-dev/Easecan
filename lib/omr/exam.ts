@@ -1,4 +1,5 @@
-/* Reads an exam paper (.docx) into questions, choices and (when the teacher marked them) the answer key.
+/* Reads an exam paper (.docx and the rest of Word's zip family; the other formats in ./import.ts come here as
+   paragraphs) into questions, choices and (when the teacher marked them) the answer key.
    Works with the layouts teachers actually use:
    - typed numbers and letters ("1. …" then "A. …" on separate lines, or all choices in one paragraph with line breaks)
    - Word auto-numbering (questions as a 1. 2. 3. list, choices as an a. b. c. list), including two choices on one line
@@ -21,8 +22,15 @@ export interface Exam {
   warnings: string[];
 }
 
-interface Seg { text: string; hl: boolean; b: boolean; u: boolean; color: boolean; strike: boolean }
-interface Para { segs: Seg[]; text: string; num?: { label: string; fmt: string; level: number; abs: string }; table: boolean }
+/** Windows-1252 bytes to text (old Word, RTF, PDF fonts), the same in every browser and in Node, whose decoder reads
+    0x80-0x9F as control codes instead of dashes and curly quotes */
+const HI = '€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008DŽ\u008F\u0090‘’“”•–—˜™š›œ\u009DžŸ';
+export function win1252(b: Uint8Array | number[]): string { let s = ''; for (const c of b) s += c >= 0x80 && c < 0xa0 ? HI[c - 0x80] : String.fromCharCode(c); return s; }
+
+/** a run of text and how it looks; hl is a highlighter or shading behind it */
+export interface Seg { text: string; hl: boolean; b: boolean; u: boolean; color: boolean; strike: boolean }
+/** a paragraph; num is set when the program numbers it (a Word list), else any number is part of the text */
+export interface Para { segs: Seg[]; text: string; num?: { label: string; fmt: string; level: number; abs: string }; table: boolean }
 
 type El = Element;
 const kids = (el: El, tag: string): El[] => { const o: El[] = []; for (let c = el.firstChild; c; c = c.nextSibling) if (c.nodeName === tag) o.push(c as El); return o; };
@@ -48,7 +56,7 @@ function readNumbering(doc: Document | null) {
   return { abs, nums };
 }
 const ROMAN = (n: number) => { const r: [number, string][] = [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']]; let s = ''; r.forEach(([v, t]) => { while (n >= v) { s += t; n -= v; } }); return s; };
-function fmtNum(n: number, fmt: string) {
+export function fmtNum(n: number, fmt: string) {
   if (fmt === 'lowerLetter') return String.fromCharCode(96 + ((n - 1) % 26) + 1);
   if (fmt === 'upperLetter') return String.fromCharCode(64 + ((n - 1) % 26) + 1);
   if (fmt === 'lowerRoman') return ROMAN(n).toLowerCase();
@@ -90,7 +98,7 @@ function paraSegs(p: El, styleMarks: Partial<Seg>): Seg[] {
 
 export async function readExamDocx(buf: ArrayBuffer | Uint8Array, parseXML: (s: string) => Document, name = 'Exam'): Promise<Exam> {
   const zip = await JSZip.loadAsync(buf);
-  const docFile = zip.file('word/document.xml'); if (!docFile) throw new Error('Not a Word document');
+  const docFile = zip.file('word/document.xml'); if (!docFile) throw new Error('This is not a Word document.');
   const doc = parseXML(await docFile.async('string'));
   const numF = zip.file('word/numbering.xml'); const numbering = readNumbering(numF ? parseXML(await numF.async('string')) : null);
   const stF = zip.file('word/styles.xml'); const styles = stF ? parseXML(await stF.async('string')) : null;
@@ -170,7 +178,7 @@ function marksIn(segs: Seg[], a: number, b: number) {
 }
 type Marked = Choice & { mk: ReturnType<typeof marksIn>; star: boolean };
 
-function examFromParas(paras: Para[], name: string): Exam {
+export function examFromParas(paras: Para[], name: string): Exam {
   const ex: Exam = { title: '', subject: '', course: '', term: '', school: '', parts: [], questions: [], gradable: 0, maxChoices: 0, keyed: 0, warnings: [] };
   const all = paras.map(p => p.text).join('\n');
   const grab = (re: RegExp) => (all.match(re)?.[1] || '').replace(/[_\s]+$/g, '').replace(/\s{2,}.*$/, '').trim();
@@ -178,7 +186,7 @@ function examFromParas(paras: Para[], name: string): Exam {
   ex.course = grab(/Course\s*:\s*([A-Z][A-Za-z0-9 ]{1,20}?)\s{2,}/m) || grab(/Course\s*:\s*([^\n]+)/i);
   ex.term = (all.match(/\b(prelim(?:inary|s)?|midterm|semi[-\s]?final|final|quiz)\w*\s*(?:exam(?:ination)?)?/i)?.[0] || '').trim();
   ex.school = (paras.find(p => /school of|college|university|academy/i.test(p.text))?.text || '').trim().slice(0, 80);
-  ex.title = [ex.subject, ex.term].filter(Boolean).join(' · ') || name.replace(/\.docx$/i, '').replace(/[_]+/g, ' ');
+  ex.title = [ex.subject, ex.term].filter(Boolean).join(' · ') || name.replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_]+/g, ' ');
 
   let part = -1; let q: (Omit<Question, 'choices'> & { choices: Marked[] }) | null = null;
   const qs: (Omit<Question, 'choices'> & { choices: Marked[] })[] = [];

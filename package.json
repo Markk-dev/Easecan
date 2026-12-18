@@ -4,10 +4,11 @@
   "description": "Turn a Word exam into answer sheets and grade them with your phone camera. Runs in the browser.",
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build && node scripts/precache.mjs",
     "start": "npx serve out",
-    "test": "tsx tests/omr.test.ts",
+    "test": "tsx tests/omr.test.ts && tsx tests/formats.test.ts",
     "bench": "tsx tests/samples.ts --strict",
+    "stress": "tsx tests/stress.ts",
     "typecheck": "tsc --noEmit",
     "editor": "animejs-editor serve"
   },

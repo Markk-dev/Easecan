@@ -31,11 +31,11 @@ const PLANS = [
   { n: 'School', d: 'For a department that shares its exams.', f: ['Everything in Teacher', 'Shared exams and answer keys', 'Results across sections', 'Help setting it up'] },
 ];
 const FAQ = [
-  ['Do I need internet?', 'Only to open Easecan the first time. After that, scanning and grading work offline, and you can install it like an app.'],
+  ['Do I need internet?', 'Only to open Easecan the first time: it saves itself on your device. After that, adding exams, printing, scanning and grading all work offline, and you can install it like an app. Linking a phone to a laptop needs a connection.'],
   ['Where are the papers and scores kept?', 'In this browser, on your device. Nothing is uploaded, and there is no account to make.'],
-  ['How accurate is the reading?', 'On 290 test photos of filled sheets (tilted, curled, shadowed, blurred or cut), 99.8% of answers were read right. Almost every miss was flagged for a quick look instead of guessed: 2 of 22,201 answers were wrong without a flag.'],
+  ['How accurate is the reading?', 'On 300 test photos of filled sheets (tilted, curled, shadowed, blurred, in light pencil, with erasures and crossed-out choices), every sheet was found and none of 12,588 answers was wrong without a flag. Clean fills are read on their own, 98.6% of them; an erasure, a cross or two marks on one item is flagged for a quick look instead of guessed.'],
   ['What do I need to scan?', 'A phone with a camera and a browser. Hold it about 50 cm above one sheet in good light; it saves by itself and beeps.'],
-  ['Which exam files work?', 'Word files (.docx) with numbered questions and lettered choices. Save an old .doc file as .docx first, or set up the exam by hand.'],
+  ['Which exam files work?', 'Word (.docx or the older .doc), PDF, OpenDocument (.odt) and Rich Text (.rtf), with numbered questions and lettered choices. A scanned PDF is only a picture, so open the file it was made from, or set up the exam by hand.'],
   ['What paper can I print on?', 'Long bond: four sheets to a page, two, or one. A4 splits the same way, and short bond takes one sheet.'],
 ];
 
@@ -52,6 +52,13 @@ export default function Landing() {
     for (const l of c.loops) for (const a of l.anims) { if (l.on && !c.paused && !c.scrolling) a.play(); else a.pause(); }
   };
 
+  // html.lp-on styles the page scrollbar while the landing page is open (see landing.css: a class, not body:has(.lp))
+  useEffect(() => {
+    const html = document.documentElement;
+    html.classList.add('lp-on');
+    return () => html.classList.remove('lp-on');
+  }, []);
+
   useEffect(() => {
     const on = (e: Event) => { e.preventDefault(); setInstall(e as InstallEvent); };
     const done = () => { setInstalled(true); setInstall(null); };
@@ -61,13 +68,20 @@ export default function Landing() {
   }, []);
 
   // Scrolling pauses every loop; 160 ms after it stops, the one in view plays again. In the drawer that is the card
-  // on top of the stack, the last one whose top has come up past the middle of the screen.
+  // whose picture shows the most, neither off the screen nor under the card stacked over it, so a card coming up
+  // into view plays as soon as most of it is there.
   useEffect(() => {
     const el = root.current; if (!el) return;
     const c = ctl.current; let t = 0;
     c.measure = () => {
-      const vh = window.innerHeight; let active = -1;
-      el.querySelectorAll('.st-card').forEach((card, i) => { const r = card.getBoundingClientRect(); if (r.top < vh * 0.5 && r.bottom > 100) active = i; });
+      const vh = window.innerHeight; let active = -1, most = 120;
+      const cards = [...el.querySelectorAll('.st-card')];
+      cards.forEach((card, i) => {
+        const r = (card.querySelector('.st-mock') || card).getBoundingClientRect();
+        const over = cards[i + 1]?.getBoundingClientRect().top ?? vh;
+        const shown = Math.min(r.bottom, over, vh) - Math.max(r.top, 0);
+        if (shown > most) { most = shown; active = i; }
+      });
       for (const l of c.loops) {
         if (l.card >= 0) l.on = l.card === active;
         else { const r = l.el.getBoundingClientRect(); l.on = r.bottom > 60 && r.top < vh - 60; }

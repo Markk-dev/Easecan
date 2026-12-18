@@ -33,17 +33,17 @@ export function pageMotion() {
 }
 
 /** Hero film, about 30 s, on a loop, played in the app itself (film.tsx): a Word exam is dragged onto the exams page and
-    read; its key fills in; a click on Answer sheet, a quarter sheet is picked and printed. The shot pans right, blurred
+    read; its key fills in; a click on Answer sheet, a quarter sheet is picked and printed. The shot pans right, softened
     on its way, onto the printed sheet on a table, and pulls slowly back: it was the camera of a tablet held over it,
-    running the app's scanner. The guides lock on, the paper flies into the island and the score shows; Next, and the
-    tablet is slid away. The shot pans back to the laptop, where the results take the new paper in. A click on Exams
-    goes back to the start, so the last frame is the first. The laptop's camera holds its transform-origin still and
+    running the app's scanner, its camera showing the very sheets on the table. The guides lock on, the paper flies into
+    the island and the score shows; Next, and the tablet is slid away. The shot pans back to the laptop, where the
+    results take the new paper in. A click on Exams goes back to the start, so the last frame is the first. The laptop's camera holds its transform-origin still and
     scales about it; the cursor's stops are in the app's px (1280 x 800). */
 export function heroFilm() {
   const tl = createTimeline({ id: 'Hero film', loop: true, autoplay: false });
 
-  // the pan's blur is off until the pans (a set's value would otherwise show from the start)
-  tl.set(['.fm-slide', '.fm-tslide'], { id: 'No blur at start', filter: 'none' }, 0);
+  // the camera's own ground shows only once the first pan has stopped
+  tl.set(['.fm .fd-bg', '.fm .fd-dots'], { id: 'Camera ground hidden', opacity: 0 }, 0);
 
   // the camera over the laptop
   tl.add('.fm-cam', { id: 'Cam to page', scale: { from: 1, to: 1.12 }, transformOrigin: { from: '50% 0%', to: '50% 0%' }, duration: 2000, ease: 'inOut(3)' }, 300);
@@ -109,12 +109,11 @@ export function heroFilm() {
   tl.add('.fm-tap', { id: 'Print ring', opacity: [0, .9, 0], scale: { from: .4, to: 1.5 }, duration: 520, ease: 'out(2)' }, 12800);
   tl.add('.fm-s1 .s-print .btn', { id: 'Print pressed', scale: [1, .95, 1], duration: 280, ease: 'inOut(2)' }, 12800);
 
-  // 4. a pan to the right, blurred along its way, onto the printed sheet on the table: the tablet's camera, close up
-  tl.add('#fm-pan feGaussianBlur', { id: 'Pan blur', stdDeviation: ['0 0', '16 0', '0 0'], duration: 1400, ease: 'inOut(2)' }, 13100);
-  tl.set(['.fm-slide', '.fm-tslide'], { id: 'Blur on', filter: 'url(#fm-pan)' }, 13100);
-  tl.add('.fm-slide', { id: 'Laptop pans away', x: { from: '0%', to: '-100%' }, duration: 1400, ease: 'inOut(3)' }, 13100);
-  tl.add('.fm-tslide', { id: 'Table pans in', x: { from: '100%', to: '0%' }, duration: 1400, ease: 'inOut(3)' }, 13100);
-  tl.set(['.fm-slide', '.fm-tslide'], { id: 'Blur off', filter: 'none' }, 14510);
+  // 4. a smooth pan to the right over the still ground, onto the printed sheet on the table: the tablet's camera, close
+  // up. No blur on the pans: blurring two screen-wide layers every frame is what made them stutter.
+  tl.add('.fm-slide', { id: 'Laptop pans away', x: { from: '0%', to: '-100%' }, duration: 1400, ease: 'inOut(2.6)' }, 13100);
+  tl.add('.fm-tslide', { id: 'Table pans in', x: { from: '100%', to: '0%' }, duration: 1400, ease: 'inOut(2.6)' }, 13100);
+  tl.set(['.fm .fd-bg', '.fm .fd-dots'], { id: 'Camera ground shows', opacity: 1 }, 14500);
   // the laptop gets ready for the way back while it is out of the shot
   tl.set('.fs-sheet', { id: 'Sheet section left', opacity: 0 }, 15000);
   tl.set('.fs-res', { id: 'Results waiting', opacity: 1 }, 15000);
@@ -132,11 +131,16 @@ export function heroFilm() {
 
   // 5. the slow pull back: the tablet, held over the sheet, running the scanner
   tl.add('.fm-tlayer', { id: 'Tablet pulls back', scale: { from: 1.85, to: 1 }, duration: 3300, ease: 'inOut(2)' }, 14550);
-  tl.add('.fm-table', { id: 'Table pulls back', scale: { from: 1.45, to: 1 }, duration: 3300, ease: 'inOut(2)' }, 14550);
   tl.add(['.fm .cam-top', '.fm .fm-isl'], { id: 'Scanner shows', opacity: { from: 0, to: 1 }, duration: 500, ease: 'out(2)' }, 16500);
   tl.add('.fm .fm-guides', { id: 'Guides show', opacity: { from: 0, to: 1 }, duration: 400, ease: 'out(2)' }, 16800);
-  tl.add('.fm-tab', { id: 'Hand drifts', x: { from: '0%', to: '.6%' }, y: { from: '0%', to: '-.8%' }, rotate: { from: 0, to: -.6 }, duration: 1400, ease: 'inOut(2)' }, 16700);
-  tl.add('.fm-tab', { id: 'Hand steadies', x: { to: '0%' }, y: { to: '0%' }, rotate: { to: 0 }, duration: 900, ease: 'inOut(2)' }, 18100);
+  // held by hand: the tablet sways very slightly the whole time, steadies while the guides lock and the picture is
+  // taken, and its camera's picture moves the other way (by --m as much)
+  tl.add('.fm-tab', { id: 'Hand sways', x: [{ from: '0cqw', to: '.25cqw', duration: 1650 }, { to: '-.2cqw', duration: 1400 }, { to: '.05cqw', duration: 1100 }, { to: '0cqw', duration: 1100 }, { to: '.2cqw', duration: 1400 }, { to: '-.1cqw', duration: 1150 }],
+    y: [{ from: '0cqh', to: '-.3cqh', duration: 1650 }, { to: '.2cqh', duration: 1400 }, { to: '-.05cqh', duration: 1100 }, { to: '0cqh', duration: 1100 }, { to: '.25cqh', duration: 1400 }, { to: '-.15cqh', duration: 1150 }],
+    rotate: [{ from: 0, to: -.25, duration: 1650 }, { to: .2, duration: 1400 }, { to: -.05, duration: 1100 }, { to: 0, duration: 1100 }, { to: .18, duration: 1400 }, { to: -.1, duration: 1150 }], ease: 'inOut(2)' }, 14550);
+  tl.add('.fd-move', { id: 'Camera picture sways back', x: [{ from: '0cqw', to: '-.135cqw', duration: 1650 }, { to: '.108cqw', duration: 1400 }, { to: '-.027cqw', duration: 1100 }, { to: '0cqw', duration: 1100 }, { to: '-.108cqw', duration: 1400 }, { to: '.054cqw', duration: 1150 }],
+    y: [{ from: '0cqh', to: '.162cqh', duration: 1650 }, { to: '-.108cqh', duration: 1400 }, { to: '.027cqh', duration: 1100 }, { to: '0cqh', duration: 1100 }, { to: '-.135cqh', duration: 1400 }, { to: '.081cqh', duration: 1150 }],
+    rotate: [{ from: 0, to: .25, duration: 1650 }, { to: -.2, duration: 1400 }, { to: .05, duration: 1100 }, { to: 0, duration: 1100 }, { to: -.18, duration: 1400 }, { to: .1, duration: 1150 }], ease: 'inOut(2)' }, 14550);
   tl.add('.fm .fm-guides', { id: 'Guides close in', scale: { from: 1.16, to: 1 }, duration: 800, ease: 'inOut(2)' }, 17900);
   tl.add('.fm-guides i', { id: 'Guides lock', borderColor: { from: 'rgba(255, 255, 255, .45)', to: '#c96442' }, borderTopWidth: { from: '3px', to: '4px' }, borderLeftWidth: { from: '3px', to: '4px' }, duration: 220 }, 18700);
   tl.add('.fm-pill > i', { id: 'Dot steady', backgroundColor: { from: 'rgba(255, 255, 255, .55)', to: '#c96442' }, duration: 220 }, 18700);
@@ -144,15 +148,15 @@ export function heroFilm() {
   tl.add('.fm-h2', { id: 'Hint hold in', opacity: [0, 1, 1, 0], duration: 750 }, 18750);
   tl.add('.fm .fm-guides', { id: 'Guides hold', scale: [1, 1.015, 1], duration: 450, ease: 'inOut(2)' }, 18900);
   tl.add('.fm-h3', { id: 'Hint reading', opacity: [0, 1, 1, 0], duration: 1000, ease: 'linear' }, 19450);
-  tl.add('.fm-feed', { id: 'Feed dims', filter: { from: 'brightness(1) saturate(1)', to: 'brightness(.42) saturate(.6)' }, duration: 350, ease: 'out(2)' }, 19450);
+  tl.add('.fd-dim', { id: 'Feed dims', opacity: { from: 0, to: .56 }, duration: 350, ease: 'out(2)' }, 19450);
   tl.add('.fm-flash', { id: 'Freeze flash', opacity: [0, .55, 0], duration: 360, ease: 'out(2)' }, 19450);
   tl.set('.fm-shot', { id: 'Picture taken', opacity: 1 }, 19500);
   tl.add('.fm .fm-guides', { id: 'Guides go', opacity: { to: 0 }, duration: 220 }, 19550);
-  tl.add('.fm-shot', { id: 'Paper flies to island', y: { from: '0%', to: '-62%' }, scale: { from: 1, to: .1 }, duration: 700, ease: 'inOut(3)' }, 19800);
+  tl.add('.fm-shot', { id: 'Paper flies to island', '--fly': { from: 0, to: 1 }, duration: 700, ease: 'inOut(3)' }, 19800);
   tl.add('.fm-shot', { id: 'Paper lands', opacity: { to: 0 }, duration: 150 }, 20380);
   tl.add('.fm-pill', { id: 'Pill makes room', opacity: { from: 1, to: 0 }, duration: 120 }, 20450);
-  tl.add('.fm .fm-isl', { id: 'Island opens', width: { from: '211px', to: '340px' }, height: { from: '44px', to: '124px' }, y: { from: '0px', to: '56px' }, borderRadius: { from: '22px', to: '26px' }, duration: 520, ease: 'outBack(1.2)' }, 20450);
-  tl.add('.fm-feed', { id: 'Feed back', filter: { to: 'brightness(1) saturate(1)' }, duration: 400, ease: 'inOut(2)' }, 20500);
+  tl.add('.fm .fm-isl', { id: 'Island opens', width: { from: '211px', to: '340px' }, height: { from: '44px', to: '124px' }, borderRadius: { from: '22px', to: '26px' }, duration: 520, ease: 'outBack(1.2)' }, 20450);
+  tl.add('.fd-dim', { id: 'Feed back', opacity: { to: 0 }, duration: 400, ease: 'inOut(2)' }, 20500);
   tl.add('.fm .fm-got', { id: 'Score in', opacity: { from: 0, to: 1 }, y: { from: '-6px', to: '0px' }, duration: 320, ease: 'out(3)' }, 20650);
   tl.add('.fm-ring', { id: 'Score ring', '--p': { from: 0, to: 80 }, duration: 700, ease: 'out(3)' }, 20700);
   tl.add('.fm-c1', { id: 'Count was', opacity: { from: 1, to: 0 }, duration: 200 }, 20750);
@@ -160,23 +164,20 @@ export function heroFilm() {
   tl.add('.fm-ptap', { id: 'Next tapped', opacity: [0, .9, 0], scale: { from: .4, to: 1.6 }, duration: 560, ease: 'out(2)' }, 21500);
   tl.add('.fm-next', { id: 'Next pressed', scale: [1, .95, 1], duration: 260, ease: 'inOut(2)' }, 21500);
   tl.add('.fm .fm-got', { id: 'Score out', opacity: { to: 0 }, duration: 150 }, 21750);
-  tl.add('.fm .fm-isl', { id: 'Island closes', width: { to: '211px' }, height: { to: '44px' }, y: { to: '0px' }, borderRadius: { to: '22px' }, duration: 420, ease: 'inOut(3)' }, 21800);
+  tl.add('.fm .fm-isl', { id: 'Island closes', width: { to: '211px' }, height: { to: '44px' }, borderRadius: { to: '22px' }, duration: 420, ease: 'inOut(3)' }, 21800);
   tl.add('.fm-pill', { id: 'Pill back', opacity: { to: 1 }, duration: 200 }, 22050);
   tl.add('.fm-h4', { id: 'Hint next sheet', opacity: { from: 0, to: 1 }, duration: 200 }, 22050);
   tl.add('.fm-pill > i', { id: 'Dot waits', backgroundColor: { to: 'rgba(255, 255, 255, .55)' }, duration: 200 }, 22050);
   tl.add('.fm-tab', { id: 'Tablet slides away', y: { from: '0%', to: '125%' }, duration: 950, ease: 'inOut(3)' }, 22350);
 
   // 6. back to the laptop: the results take the new paper in
-  tl.add('#fm-pan feGaussianBlur', { id: 'Pan back blur', stdDeviation: ['0 0', '16 0', '0 0'], duration: 1400, ease: 'inOut(2)' }, 23450);
-  tl.set(['.fm-slide', '.fm-tslide'], { id: 'Blur on again', filter: 'url(#fm-pan)' }, 23450);
-  tl.add('.fm-slide', { id: 'Laptop pans back', x: { from: '-100%', to: '0%' }, duration: 1400, ease: 'inOut(3)' }, 23450);
-  tl.add('.fm-tslide', { id: 'Table pans away', x: { from: '0%', to: '100%' }, duration: 1400, ease: 'inOut(3)' }, 23450);
-  tl.set(['.fm-slide', '.fm-tslide'], { id: 'Blur off again', filter: 'none' }, 24860);
+  tl.add('.fm-slide', { id: 'Laptop pans back', x: { from: '-100%', to: '0%' }, duration: 1400, ease: 'inOut(2.6)' }, 23450);
+  tl.add('.fm-tslide', { id: 'Table pans away', x: { from: '0%', to: '100%' }, duration: 1400, ease: 'inOut(2.6)' }, 23450);
   tl.add('.fm-r0', { id: 'Results before out', opacity: { from: 1, to: 0 }, duration: 160 }, 25050);
   tl.add('.fm-r1', { id: 'Results now in', opacity: { from: 0, to: 1 }, duration: 160 }, 25050);
   tl.add('.fm-r1 .r-stats dd', { id: 'Numbers take it in', scale: [1, 1.08, 1], duration: 420, ease: 'inOut(2)', delay: stagger(70) }, 25150);
   tl.add('.fs-res .fs-sc', { id: 'Results scroll', y: { from: '0px', to: '-420px' }, duration: 1000, ease: 'inOut(3)' }, 25700);
-  tl.add('.fm-r1 .st-dot[aria-label^="Abad"]', { id: 'New dot', scale: { from: 0, to: 1 }, duration: 450, ease: 'outBack(2.4)' }, 26500);
+  tl.add('.fm-r1 .st-dot[aria-label^="codedbymarkk"]', { id: 'New dot', scale: { from: 0, to: 1 }, duration: 450, ease: 'outBack(2.4)' }, 26500);
   tl.add('.fm-r1 .r-row:first-child', { id: 'New paper row', height: { from: '0px', to: '54px' }, paddingTop: { from: '0px', to: '8px' }, paddingBottom: { from: '0px', to: '8px' }, opacity: { from: 0, to: 1 }, duration: 520, ease: 'inOut(3)' }, 26500);
   tl.add('.fm-r1 .r-row:first-child', { id: 'New paper glows', backgroundColor: ['rgba(201, 100, 66, 0)', 'rgba(201, 100, 66, .14)', 'rgba(201, 100, 66, 0)'], duration: 1400, ease: 'inOut(2)' }, 26900);
   tl.add('.fm-cur', { id: 'Cursor to exams', x: { to: '169px' }, y: { to: '30px' }, duration: 1050, ease: 'inOut(3)' }, 27650);
@@ -187,13 +188,14 @@ export function heroFilm() {
   tl.add('.fs-lib', { id: 'Library back', opacity: { to: 1 }, duration: 160 }, 28900);
   tl.add('.fm-cur', { id: 'Cursor goes for the next file', x: { to: '1520px' }, y: { to: '760px' }, duration: 1100, ease: 'inOut(2)' }, 29250);
   // the tablet, the table and the results go back while they are out of the shot
-  tl.set('.fm-tab', { id: 'Tablet back', y: '0%', x: '0%', rotate: 0 }, 25000);
+  tl.set('.fm-tab', { id: 'Tablet back', y: '0cqh', x: '0cqw', rotate: 0 }, 25000);
+  tl.set('.fd-move', { id: 'Camera picture back', y: '0cqh', x: '0cqw', rotate: 0 }, 25000);
   tl.set('.fm-tlayer', { id: 'Tablet close again', scale: 1.85 }, 25000);
-  tl.set('.fm-table', { id: 'Table close again', scale: 1.45 }, 25000);
+  tl.set(['.fm .fd-bg', '.fm .fd-dots'], { id: 'Camera ground hidden again', opacity: 0 }, 25000);
   tl.set(['.fm .cam-top', '.fm .fm-isl'], { id: 'Scanner hidden', opacity: 0 }, 25000);
   tl.set('.fm-guides i', { id: 'Guides loose', borderColor: 'rgba(255, 255, 255, .45)', borderTopWidth: '3px', borderLeftWidth: '3px' }, 25000);
   tl.set('.fm .fm-guides', { id: 'Guides open', scale: 1.16, opacity: 0 }, 25000);
-  tl.set('.fm-shot', { id: 'Picture gone', opacity: 0, y: '0%', scale: 1 }, 25000);
+  tl.set('.fm-shot', { id: 'Picture gone', opacity: 0, '--fly': 0 }, 25000);
   tl.set('.fm-h1', { id: 'Hint point back', opacity: 1 }, 25000);
   tl.set('.fm-h4', { id: 'Hint next hidden', opacity: 0 }, 25000);
   tl.set('.fm-ring', { id: 'Ring empty', '--p': 0 }, 25000);
@@ -201,7 +203,7 @@ export function heroFilm() {
   tl.set('.fm-c2', { id: 'Count now hidden', opacity: 0 }, 25000);
   tl.set('.fm-r0', { id: 'Results before back', opacity: 1 }, 29400);
   tl.set('.fm-r1', { id: 'Results now hidden', opacity: 0 }, 29400);
-  tl.set('.fm-r1 .st-dot[aria-label^="Abad"]', { id: 'New dot hidden', scale: 0 }, 29400);
+  tl.set('.fm-r1 .st-dot[aria-label^="codedbymarkk"]', { id: 'New dot hidden', scale: 0 }, 29400);
   tl.set('.fm-r1 .r-row:first-child', { id: 'New row folded', height: '0px', paddingTop: '0px', paddingBottom: '0px', opacity: 0 }, 29400);
   tl.set('.fs-res .fs-sc', { id: 'Results at top', y: '0px' }, 29400);
   tl.add({ id: 'Hero film rest', duration: 50 });

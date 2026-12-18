@@ -42,39 +42,59 @@ export function shrink(g: Gray, f: number): Gray {
 }
 
 /* ---------- 1. blobs ---------- */
+// scratch buffers, kept between calls: the live finder runs ten times a second and should not make garbage each time
+let SI = new Int32Array(0), SB = new Uint8Array(0), SL = new Int32Array(0), SP = new Int32Array(4096);
 function threshold(g: Gray, win: number, t: number, minDelta = 10) {
-  const { w, h, d } = g; const I = new Float64Array((w + 1) * (h + 1));
-  for (let y = 0; y < h; y++) { let row = 0; for (let x = 0; x < w; x++) { row += d[y * w + x]; I[(y + 1) * (w + 1) + x + 1] = I[y * (w + 1) + x + 1] + row; } }
-  const out = new Uint8Array(w * h); const r = win >> 1;
+  const { w, h, d } = g; const W = w + 1;
+  if (SI.length < W * (h + 1)) SI = new Int32Array(W * (h + 1));
+  if (SB.length < w * h) SB = new Uint8Array(w * h);
+  const I = SI, out = SB;
+  for (let x = 0; x <= w; x++) I[x] = 0;
+  for (let y = 0; y < h; y++) { let row = 0; const o = (y + 1) * W, p = y * W, r = y * w; I[o] = 0; for (let x = 0; x < w; x++) { row += d[r + x]; I[o + x + 1] = I[p + x + 1] + row; } }
+  const rr = win >> 1;
   for (let y = 0; y < h; y++) {
-    const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
+    const y0 = Math.max(0, y - rr), y1 = Math.min(h, y + rr + 1), a0 = y0 * W, a1 = y1 * W, r = y * w;
     for (let x = 0; x < w; x++) {
-      const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1);
-      const s = I[y1 * (w + 1) + x1] - I[y0 * (w + 1) + x1] - I[y1 * (w + 1) + x0] + I[y0 * (w + 1) + x0];
-      const mean = s / ((x1 - x0) * (y1 - y0));
-      out[y * w + x] = d[y * w + x] < mean * (1 - t) && d[y * w + x] < mean - minDelta ? 1 : 0;
+      const x0 = Math.max(0, x - rr), x1 = Math.min(w, x + rr + 1);
+      const mean = (I[a1 + x1] - I[a0 + x1] - I[a1 + x0] + I[a0 + x0]) / ((x1 - x0) * (y1 - y0));
+      const v = d[r + x]; out[r + x] = v < mean * (1 - t) && v < mean - minDelta ? 1 : 0;
     }
   }
   return out;
 }
 interface Blob { n: number; x0: number; x1: number; y0: number; y1: number; sx: number; sy: number; label: number }
+/** connected dark regions (8-neighbour), with typed arrays and no allocation per pixel */
 function components(bin: Uint8Array, w: number, h: number) {
-  const lab = new Int32Array(w * h); const parent: number[] = [0];
-  const find = (a: number) => { while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; };
-  const unite = (a: number, b: number) => { a = find(a); b = find(b); if (a !== b) parent[Math.max(a, b)] = Math.min(a, b); };
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = y * w + x; if (!bin[i]) continue;
-    const nb = [x > 0 ? lab[i - 1] : 0, y > 0 ? lab[i - w] : 0, y > 0 && x > 0 ? lab[i - w - 1] : 0, y > 0 && x < w - 1 ? lab[i - w + 1] : 0].filter(Boolean);
-    if (!nb.length) { const l = parent.length; parent.push(l); lab[i] = l; }
-    else { const m = Math.min(...nb); lab[i] = m; nb.forEach(v => unite(v, m)); }
+  const N = w * h; if (SL.length < N) SL = new Int32Array(N); const lab = SL; lab.fill(0, 0, N);
+  let P = SP, next = 1;
+  const find = (a: number) => { while (P[a] !== a) { P[a] = P[P[a]]; a = P[a]; } return a; };
+  const unite = (a: number, b: number) => { a = find(a); b = find(b); if (a !== b) { if (a < b) P[b] = a; else P[a] = b; } };
+  for (let y = 0; y < h; y++) {
+    const r = y * w;
+    for (let x = 0; x < w; x++) {
+      const i = r + x; if (!bin[i]) continue;
+      const a = x > 0 ? lab[i - 1] : 0, b = y > 0 ? lab[i - w] : 0, c = y > 0 && x > 0 ? lab[i - w - 1] : 0, e = y > 0 && x < w - 1 ? lab[i - w + 1] : 0;
+      let m = a; if (b && (!m || b < m)) m = b; if (c && (!m || c < m)) m = c; if (e && (!m || e < m)) m = e;
+      if (!m) {
+        if (next >= P.length) { const q = new Int32Array(P.length * 2); q.set(P); P = SP = q; }
+        P[next] = next; lab[i] = next++; continue;
+      }
+      lab[i] = m;
+      if (a && a !== m) unite(a, m); if (b && b !== m) unite(b, m); if (c && c !== m) unite(c, m); if (e && e !== m) unite(e, m);
+    }
   }
-  const blobs = new Map<number, Blob>();
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = y * w + x; if (!lab[i]) continue; const l = find(lab[i]); lab[i] = l;
-    let b = blobs.get(l); if (!b) { b = { n: 0, x0: x, x1: x, y0: y, y1: y, sx: 0, sy: 0, label: l }; blobs.set(l, b); }
-    b.n++; b.sx += x; b.sy += y; if (x < b.x0) b.x0 = x; if (x > b.x1) b.x1 = x; if (y > b.y1) b.y1 = y;
+  const cnt = new Int32Array(next), bx0 = new Int32Array(next).fill(w), bx1 = new Int32Array(next).fill(-1), by0 = new Int32Array(next).fill(h), by1 = new Int32Array(next).fill(-1);
+  const bsx = new Float64Array(next), bsy = new Float64Array(next);
+  for (let y = 0; y < h; y++) {
+    const r = y * w;
+    for (let x = 0; x < w; x++) {
+      const i = r + x; if (!lab[i]) continue; const l = find(lab[i]); lab[i] = l;
+      cnt[l]++; bsx[l] += x; bsy[l] += y; if (x < bx0[l]) bx0[l] = x; if (x > bx1[l]) bx1[l] = x; if (y < by0[l]) by0[l] = y; if (y > by1[l]) by1[l] = y;
+    }
   }
-  return { lab, blobs: [...blobs.values()] };
+  const blobs: Blob[] = [];
+  for (let l = 1; l < next; l++) if (cnt[l]) blobs.push({ n: cnt[l], x0: bx0[l], x1: bx1[l], y0: by0[l], y1: by1[l], sx: bsx[l], sy: bsy[l], label: l });
+  return { lab, blobs };
 }
 const cross = (o: Pt, a: Pt, b: Pt) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
 function hull(pts: Pt[]): Pt[] {
@@ -225,13 +245,20 @@ function filterMarkerCandidates(found: Found[]) {
   return found.filter(m => m.size > mSize * 0.55 && m.size < mSize * 1.8 && m.light - m.dark > mC * 0.42);
 }
 
-function fitMarkers(L: SheetLayout, found: Found[]): FitResult | null {
+function fitMarkers(L: SheetLayout, found: Found[], centre?: Pt): FitResult | null {
   const cand = filterMarkerCandidates(found);
   if (new Set(cand.map(m => m.id)).size < 2) return null;
   const fit = (ms: Found[]) => { const src: Pt[] = [], dst: Pt[] = []; ms.forEach(m => { markerPts(L.markers[m.id]).forEach((p, i) => { src.push(p); dst.push(m.corners[i]); }); }); return homography(src, dst); };
   const err = (h: H, m: Found) => markerPts(L.markers[m.id]).reduce((s, p, i) => { const a = apply(h, p); return s + Math.hypot(a[0] - m.corners[i][0], a[1] - m.corners[i][1]); }, 0) / 4;
   const agree = (h: H) => { const by = new Map<number, { m: Found; e: number }>(); cand.forEach(m => { const e = err(h, m); if (e < m.size * 0.35 && (!by.has(m.id) || e < by.get(m.id)!.e)) by.set(m.id, { m, e }); }); return [...by.values()]; };
-  const scoreOf = (set: { m: Found; e: number }[]) => set.length - set.reduce((s, x) => s + x.e / Math.max(1, x.m.size), 0) * 0.5;
+  // two equally good sheets (an uncut page) are told apart by which is nearer the middle of the view, never by more
+  // than a fraction of one marker
+  const off = (set: { m: Found; e: number }[]) => {
+    if (!centre || !set.length) return 0;
+    const c = set.reduce((a, x) => { const p = markerCenter(x.m); return [a[0] + p[0] / set.length, a[1] + p[1] / set.length]; }, [0, 0]);
+    return 0.4 * Math.min(1, Math.hypot(c[0] - centre[0], c[1] - centre[1]) / Math.hypot(centre[0], centre[1]));
+  };
+  const scoreOf = (set: { m: Found; e: number }[]) => set.length - set.reduce((s, x) => s + x.e / Math.max(1, x.m.size), 0) * 0.5 - off(set);
   let best: { h: H; set: { m: Found; e: number }[] } | null = null;
   for (let i = 0; i < cand.length; i++) for (let j = i + 1; j < cand.length; j++) {
     if (cand[i].id === cand[j].id) continue;
@@ -280,6 +307,49 @@ function resolveLayout(L: SheetLayout, found: Found[]): { layout: SheetLayout; f
     }
   }
   return best ? { layout: best.layout, fm: best.fm, switched: best.switched } : null;
+}
+
+/* ---------- live tracking: the camera's guides, ten times a second ---------- */
+export interface Track {
+  /** a whole sheet is in view: four or more markers that agree, from the bottom band and from above it, and its outline
+      inside the frame (a sheet running off the edge is framed but not read) */
+  ok: boolean;
+  /** the outline through the four corner markers' outer corners, in frame pixels, even where some are out of view */
+  quad: Pt[] | null;
+  ids: number[]; seen: number; pxPerMm: number; paper: PaperId | null; ms: number;
+}
+let tracked: { key: string; L: SheetLayout } | null = null;
+const keyOf = (L: SheetLayout) => L.spec ? `${L.spec.paper}|${L.spec.idDigits}|${L.spec.questions.length}|${L.spec.title}` : `${L.w}x${L.h}`;
+const convex = (q: Pt[]) => { const s = q.map((p, i) => cross(p, q[(i + 1) % 4], q[(i + 2) % 4])); return s.every(v => v > 0) || s.every(v => v < 0); };
+/** One look at a small camera frame. One quick pass for markers (the next frame tries the low-contrast pass when this
+    one finds no sheet), then only the markers that sit where one sheet's markers sit: a homography fitted to pairs of
+    them has to agree with every marker it keeps, so a filled bubble that happens to decode as a marker, or the next
+    sheet on an uncut page, never moves the guides. The paper the sheet was printed on is remembered between frames. */
+export function trackSheet(g: Gray, L: SheetLayout, pass = 0): Track {
+  const t0 = Date.now(); const side = Math.max(g.w, g.h);
+  const found = pass % 2 === 0
+    ? findOnGray(g, g, 1, Math.max(25, Math.round(side / 9)) | 1, 0.16, 10)
+    : findOnGray(g, g, 1, Math.max(17, Math.round(side / 18)) | 1, 0.09, 6);
+  const none = (): Track => ({ ok: false, quad: null, ids: [], seen: found.length, pxPerMm: 0, paper: null, ms: Date.now() - t0 });
+  if (found.length < 2) return none();
+  const key = keyOf(L); const centre: Pt = [g.w / 2, g.h / 2];
+  let use = tracked && tracked.key === key ? tracked.L : L;
+  let fm = fitMarkers(use, found, centre);
+  if (!fm || fm.used.length < 4) {
+    const r = resolveLayout(L, found);
+    if (r && (!fm || r.fm.used.length > fm.used.length)) { use = r.layout; fm = r.fm; }
+  }
+  if (!fm) return none();
+  if (fm.used.length >= 5) tracked = { key, L: use };
+  const M = use.markers, tl = M[0], tr = M[2], br = M[7], bl = M[5];
+  const quad = ([[tl.x, tl.y], [tr.x + tr.s, tr.y], [br.x + br.s, br.y + br.s], [bl.x, bl.y + bl.s]] as Pt[]).map(p => apply(fm!.h, p));
+  const ids = fm.used.map(m => m.id).sort((a, b) => a - b);
+  const sane = convex(quad) && Math.abs(area(quad)) > side * side * 0.02 && fm.meanErr < 0.15;
+  const m = side * 0.015, inside = quad.every(p => p[0] > -m && p[1] > -m && p[0] < g.w + m && p[1] < g.h + m);
+  return {
+    ok: sane && inside && ids.length >= 4 && ids.some(i => i >= 5) && ids.some(i => i <= 4), quad: sane ? quad : null, ids, seen: found.length,
+    pxPerMm: scaleAt(fm.h, [use.w / 2, use.h / 2]), paper: use.spec?.paper ?? null, ms: Date.now() - t0,
+  };
 }
 
 /* ---------- 4–5. row locking, curved-paper tracking & bubble reading ---------- */
@@ -583,6 +653,9 @@ export function scanSheet(input: Gray, inputLayout: SheetLayout, opt: { found?: 
     // shape is only trusted while the bubble is big enough in the photo; darkness counts at every size, since a blurred
     // cross can look round but stays lighter than a fill
     if (r.rPx >= SHARP_R && !(r.covers[i] >= FULL_COVER && r.gaps[i] <= 1)) return rel >= 0.85 && r.covers[i] >= 0.75 ? 'light' : 'stray';
+    // a whole, even circle of ink, seen sharp: a student with a lighter pencil than the darkest on the sheet. A cross or a
+    // line never covers the circle without gaps, so it is still an answer at 70% of the typical darkness
+    if (r.rPx >= SHARP_R && r.covers[i] >= 0.9 && r.gaps[i] === 0 && f >= T + 0.1 && rel >= 0.7) return 'fill';
     return f >= T && rel >= 0.85 ? 'fill' : rel >= 0.6 ? 'light' : 'stray';
   };
   const decide = (r: Pick<Raw, 'fills' | 'covers' | 'gaps' | 'rPx'>, labels: string[]): { marked: string[]; status: Status; conf: number } => {

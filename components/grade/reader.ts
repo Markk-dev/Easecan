@@ -1,40 +1,53 @@
 'use client';
 /* The sheet reader, off the page: a worker when the browser allows one, otherwise the same code on the page.
-   find() looks for the corner markers only, on a small frame, and is cheap enough to run a few times a second while a
-   sheet is lined up. scan() reads one whole sheet at full size, once, when it is steady. */
-import type { Found, ScanResult } from '@/lib/omr/scan';
+   track() looks at a small, cut-down camera frame for where the sheet is, ten times a second. scan() reads one whole
+   sheet at full size, once, when it is steady. A frame is an ImageBitmap where the browser can cut and shrink the
+   camera's picture on the GPU (its pixels are then read in the worker, never on the page), else ImageData. */
+import type { ScanResult, Track } from '@/lib/omr/scan';
 import type { SheetLayout } from '@/lib/omr/sheet';
 
+export type Frame = { bitmap: ImageBitmap; w: number; h: number } | { img: ImageData };
 export type Reader = {
-  find: (img: ImageData) => Promise<Found[]>;
-  scan: (img: ImageData, layout: SheetLayout) => Promise<ScanResult>;
+  track: (f: Frame, layout: SheetLayout, pass: number) => Promise<Track>;
+  scan: (f: Frame | ImageData, layout: SheetLayout) => Promise<ScanResult>;
   close: () => void;
 };
 
 export function makeReader(): Reader {
   try {
     const w = new Worker(new URL('../../lib/omr/worker.ts', import.meta.url));
-    let seq = 0;
+    let seq = 0; let sent: SheetLayout | null = null;
     const wait = new Map<number, (r: unknown) => void>(); const fail = new Map<number, (e: Error) => void>();
     w.onmessage = (ev) => {
       const m = ev.data;
       if (m.kind === 'scan') wait.get(m.seq)?.(m.res);
-      else if (m.kind === 'find') wait.get(m.seq)?.(m.found);
+      else if (m.kind === 'track') wait.get(m.seq)?.(m.t);
       else if (m.kind === 'error') fail.get(m.seq)?.(new Error(m.message));
       wait.delete(m.seq); fail.delete(m.seq);
     };
-    const post = <T,>(msg: Record<string, unknown>, frame: ArrayBuffer) => new Promise<T>((res, rej) => {
-      const s = ++seq; wait.set(s, res as (r: unknown) => void); fail.set(s, rej); w.postMessage({ ...msg, frame, seq: s }, [frame]);
+    const post = <T,>(kind: 'track' | 'scan', f: Frame, layout: SheetLayout, extra: Record<string, unknown> = {}) => new Promise<T>((res, rej) => {
+      const s = ++seq; wait.set(s, res as (r: unknown) => void); fail.set(s, rej);
+      // the sheet's layout goes once; a scan always carries it
+      const L = kind === 'scan' || layout !== sent ? layout : undefined; if (L) sent = layout;
+      if ('bitmap' in f) w.postMessage({ kind, bitmap: f.bitmap, w: f.w, h: f.h, layout: L, seq: s, ...extra }, [f.bitmap]);
+      else w.postMessage({ kind, frame: f.img.data.buffer, w: f.img.width, h: f.img.height, layout: L, seq: s, ...extra }, [f.img.data.buffer as ArrayBuffer]);
     });
     return {
-      find: img => post<Found[]>({ kind: 'find', w: img.width, h: img.height, maxSide: Math.max(img.width, img.height) }, img.data.buffer as ArrayBuffer),
-      scan: (img, layout) => post<ScanResult>({ kind: 'scan', w: img.width, h: img.height, layout }, img.data.buffer as ArrayBuffer),
+      track: (f, layout, pass) => post<Track>('track', f, layout, { pass }),
+      scan: (f, layout) => post<ScanResult>('scan', f instanceof ImageData ? { img: f } : f, layout),
       close: () => w.terminate(),
     };
   } catch {
+    const gray = async (f: Frame) => {
+      const S = await import('@/lib/omr/scan');
+      if ('img' in f) return S.toGray(f.img.data, f.img.width, f.img.height);
+      const c = document.createElement('canvas'); c.width = f.w; c.height = f.h; const g = c.getContext('2d', { willReadFrequently: true })!;
+      g.drawImage(f.bitmap, 0, 0, f.w, f.h); f.bitmap.close(); const d = g.getImageData(0, 0, f.w, f.h).data; c.width = c.height = 0;
+      return S.toGray(d, f.w, f.h);
+    };
     return {
-      find: async img => { const S = await import('@/lib/omr/scan'); return S.findMarkers(S.toGray(img.data, img.width, img.height), Math.max(img.width, img.height)); },
-      scan: async (img, layout) => { const S = await import('@/lib/omr/scan'); return S.scanSheet(S.toGray(img.data, img.width, img.height), layout); },
+      track: async (f, layout, pass) => { const S = await import('@/lib/omr/scan'); return S.trackSheet(await gray(f), layout, pass); },
+      scan: async (f, layout) => { const S = await import('@/lib/omr/scan'); return S.scanSheet(await gray(f instanceof ImageData ? { img: f } : f), layout); },
       close: () => {},
     };
   }

@@ -5,7 +5,7 @@ import JSZip from 'jszip';
 import { DOMParser } from '@xmldom/xmldom';
 import { readExamDocx } from '../lib/omr/exam';
 import { sheetLayout, SheetLayout } from '../lib/omr/sheet';
-import { scanSheet, gradeAnswers } from '../lib/omr/scan';
+import { scanSheet, gradeAnswers, trackSheet } from '../lib/omr/scan';
 import { apply, homography, inv, Pt } from '../lib/omr/geom';
 
 let fails = 0, passes = 0;
@@ -35,15 +35,18 @@ async function examDocx() {
 }
 
 /** a photo of the sheet: drawn at 2×2 supersampling through a perspective map, with pencil-dark fills */
-function photo(L: SheetLayout, fills: Record<number, string>, idDigits: string, opt: { w: number; h: number; Hm: number[]; cut?: (x: number, y: number) => boolean; strays?: Record<number, { l: string; kind: 'x' | 'line' }> }) {
+function photo(L: SheetLayout, fills: Record<number, string>, idDigits: string, opt: { w: number; h: number; Hm: number[]; cut?: (x: number, y: number) => boolean; strays?: Record<number, { l: string; kind: 'x' | 'line' }>;
+  /** the next sheet of an uncut page, to the left */ left?: boolean; /** extra marker squares printed where no marker belongs: [id, x, y] in mm */ fakes?: [number, number, number][] }) {
   const Hi = inv(opt.Hm); const d = new Uint8Array(opt.w * opt.h);
   const bub = L.rows.flatMap(r => r.bubbles.map(b => ({ b, on: fills[r.q] === b.l, stray: opt.strays?.[r.q]?.l === b.l ? opt.strays[r.q].kind : undefined })))
     .concat(L.id.flatMap(r => r.bubbles.map(b => ({ b, on: idDigits[r.digit] === b.l, stray: undefined as 'x' | 'line' | undefined }))));
   const grid = new Map<string, typeof bub>(); const key = (x: number, y: number) => `${Math.floor(x / 4)},${Math.floor(y / 4)}`;
   bub.forEach(o => { for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { const k = key(o.b.x + dx * 4, o.b.y + dy * 4); grid.set(k, [...(grid.get(k) || []), o]); } });
-  const shade = (x: number, y: number) => {
+  const fakes = (opt.fakes || []).map(([id, x, y]) => ({ ...L.markers[id], x, y }));
+  const shade = (x: number, y: number): number => {
+    if (opt.left && x < 0 && x >= -L.w - 0.5 && y >= 0 && y <= L.h) return x > -0.5 ? 150 : shade(x + L.w + 0.5, y); // the cut line, then the next sheet
     if (x < 0 || y < 0 || x > L.w || y > L.h || opt.cut?.(x, y)) return 60; // desk
-    for (const m of L.markers) if (x >= m.x && x < m.x + m.s && y >= m.y && y < m.y + m.s) {
+    for (const m of [...L.markers, ...fakes]) if (x >= m.x && x < m.x + m.s && y >= m.y && y < m.y + m.s) {
       const c = Math.floor((x - m.x) / (m.s / 5)), r = Math.floor((y - m.y) / (m.s / 5));
       return r > 0 && r < 4 && c > 0 && c < 4 && !((m.code >> ((r - 1) * 3 + c - 1)) & 1) ? 235 : 25;
     }
@@ -137,6 +140,21 @@ function photo(L: SheetLayout, fills: Record<number, string>, idDigits: string, 
   check('a line through a bubble is a stray mark', st(rs, 8) === '/stray', st(rs, 8));
   check('a fill beside a crossed-out choice still counts, flagged', st(rs2, 9) === 'A/stray', st(rs2, 9));
   check('fills around the strays read', [1, 2, 3, 4, 5, 6].every(q => rs.answers.find(a => a.q === q)!.marked.join() === strayFills[q]), [1, 2, 3, 4, 5, 6].map(q => st(rs, q)).join(' '));
+
+  // the live guides, on a small camera frame: a quarter sheet of 65 five-choice items, its neighbour from the uncut page
+  // beside it, and a marker printed in the middle of the answers where no marker belongs (as a filled bubble that decodes
+  // as one would be). The guides must frame the sheet itself.
+  const Lq = sheetLayout({ paper: 'q-folio', idDigits: 0, title: 'PATHOPHYSIOLOGY', questions: Array.from({ length: 65 }, (_, i) => ({ n: i + 1, choices: ['A', 'B', 'C', 'D', 'E'] })) });
+  const qf: Record<number, string> = {}; for (let q = 1; q <= 65; q++) qf[q] = 'ABCDE'[Math.floor(rnd() * 5)];
+  const Hq = homography([[0, 0], [Lq.w, 0], [Lq.w, Lq.h], [0, Lq.h]], [[205, 70], [538, 92], [525, 880], [186, 860]])!; // a phone frame, 540 × 960
+  const live = photo(Lq, qf, '', { w: 540, h: 960, Hm: Hq, left: true, fakes: [[5, 60, 110], [7, 30, 70]] });
+  const t = trackSheet(live, Lq);
+  const Mq = Lq.markers; const want = ([[Mq[0].x, Mq[0].y], [Mq[2].x + Mq[2].s, Mq[2].y], [Mq[7].x + Mq[7].s, Mq[7].y + Mq[7].s], [Mq[5].x, Mq[5].y + Mq[5].s]] as Pt[]).map(p => apply(Hq, p));
+  const off = t.quad ? Math.max(...t.quad.map((p, i) => Math.hypot(p[0] - want[i][0], p[1] - want[i][1]))) : Infinity;
+  check('live guides frame the sheet, not its neighbour or a stray marker', t.ok && off < 6, `ok=${t.ok} ids=${t.ids} off=${off.toFixed(1)}px`);
+  // the sheet out of view and half of its neighbour in: framed, never read
+  const away = photo(Lq, qf, '', { w: 540, h: 960, Hm: homography([[0, 0], [Lq.w, 0], [Lq.w, Lq.h], [0, Lq.h]], [[700, 70], [1033, 92], [1020, 880], [681, 860]])!, left: true });
+  check('half a sheet running off the frame is not read', !trackSheet(away, Lq).ok);
 
   console.log(fails ? `✗ ${fails} failed, ${passes} passed` : `✓ ${passes} grader checks passed`);
   if (fails) process.exit(1);

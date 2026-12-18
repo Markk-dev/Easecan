@@ -1,6 +1,6 @@
 'use client';
 /* Scanning: the camera (Scanner.tsx) or photos, and on a laptop the card that links a phone. */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import Ico from '@/components/icons';
 import { GradeExam, layoutOf, Paper, passMark, scorePaper, uid } from '@/lib/omr/store';
 import type { ScanResult } from '@/lib/omr/scan';
@@ -40,6 +40,7 @@ export default function ScanTab({
   const linkedMode = mode === 'link';
   const phone = usePhone();
   const [showPhonePair, setShowPhonePair] = useState(false);
+  const [how, setHow] = useState<'qr' | 'code'>('qr'); // the phone link: its QR code or the code to type
   const [copied, setCopied] = useState(false);
   const [on, setOn] = useState(false);
   const [busyFiles, setBusyFiles] = useState(0);
@@ -88,10 +89,14 @@ export default function ScanTab({
     for (const f of list) {
       try {
         const bmp = await decodeBitmap(f);
-        const k = Math.min(1, 4032 / Math.max(bmp.width, bmp.height)); const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-        const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(bmp, 0, 0, c.width, c.height);
-        bmp.close?.();
-        const r = await reader!.scan(g.getImageData(0, 0, c.width, c.height), layout.current);
+        const k = Math.min(1, 4032 / Math.max(bmp.width, bmp.height)); const w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
+        let r: ScanResult;
+        if (typeof OffscreenCanvas !== 'undefined') r = await reader!.scan({ bitmap: bmp, w, h }, layout.current); // its pixels are read in the worker
+        else {
+          const c = document.createElement('canvas'); c.width = w; c.height = h;
+          const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(bmp, 0, 0, w, h); bmp.close?.();
+          r = await reader!.scan(g.getImageData(0, 0, w, h), layout.current); c.width = c.height = 0;
+        }
         if (r.ok) { save(r, 'photo'); ok++; } else bad.push(`${f.name}${r.reason ? ` (${r.reason})` : ''}`);
       } catch { bad.push(f.name); }
       setBusyFiles(n => n - 1);
@@ -111,22 +116,125 @@ export default function ScanTab({
   const showPairCard = !hidePair && !!sync && (!phone || showPhonePair || sync.state === 'connected' || sync.recent.length > 0);
   const recentLive = sync ? sync.recent.map(p => papers.find(x => x.id === p.id)).filter((p): p is Paper => !!p).slice(0, 8) : [];
 
+  const local = (quiet: boolean) => (
+    <div className="sc-bar" data-quiet={quiet || undefined}>
+      {!quiet && <div className="sc-art" aria-hidden><Ico n="scan" s={26} /></div>}
+      <div className="sc-text">
+        <h2>{quiet ? 'No phone at hand?' : linkedMode ? 'Scan to laptop' : 'Scan papers'}</h2>
+        {!quiet && <p>{linkedMode ? 'Each sheet goes straight to your laptop.' : 'One sheet at a time, 30 to 60 cm away.'}</p>}
+      </div>
+      <div className="sc-acts">
+        <button className={quiet ? 'btn sm' : 'btn primary'} onClick={() => setOn(true)}><Ico n="camera" s={quiet ? 17 : 19} />{quiet ? 'Use this camera' : 'Open camera'}</button>
+        <label className={quiet ? 'btn ghost sm' : 'btn'} aria-busy={busyFiles > 0} aria-disabled={!reader}>{!busyFiles && <Ico n="photos" s={quiet ? 17 : 19} />}{busyFiles ? `Reading ${busyFiles}…` : 'Add photos'}<input type="file" accept="image/*" multiple hidden onChange={ev => { if (ev.target.files) addPhotos(ev.target.files); ev.target.value = ''; }} /></label>
+      </div>
+    </div>
+  );
+
   return (
     <div className="g-panel">
-      <div className="sc-bar">
-        <div className="sc-art" aria-hidden><Ico n="scan" s={26} /></div>
-        <div className="sc-text">
-          <h2>{linkedMode ? 'Scan to laptop' : 'Scan papers'}</h2>
-          <p>{linkedMode ? 'Each sheet sends straight to your laptop.' : 'One sheet at a time, 30 to 60 cm away.'}</p>
-        </div>
-        <div className="sc-acts">
-          <button className="btn primary" onClick={() => setOn(true)}><Ico n="camera" s={19} />Open camera</button>
-          <label className="btn" aria-busy={busyFiles > 0} aria-disabled={!reader}>{!busyFiles && <Ico n="photos" s={19} />}{busyFiles ? `Reading ${busyFiles}…` : 'Add photos'}<input type="file" accept="image/*" multiple hidden onChange={ev => { if (ev.target.files) addPhotos(ev.target.files); ev.target.value = ''; }} /></label>
-        </div>
-      </div>
+      {/* on a laptop the phone is the scanner: its link comes first, this computer's own camera after it, quietly */}
+      {showPairCard && sync && (() => {
+        const ready = sync.state === 'waiting' && !!sync.url && !!sync.code && !sync.asking;
+        return (
+          <>
+            {/* how the link stands, on its own line above the card */}
+            <div className="sc-link-top">
+              <span className="sc-status" data-state={sync.state === 'starting' ? 'waiting' : sync.state} aria-live="polite">
+                <i aria-hidden />
+                {sync.state === 'connected' ? `${sync.device} linked · live`
+                  : sync.state === 'waiting' ? 'Waiting for phone'
+                  : sync.state === 'starting' ? 'Creating link code…'
+                  : sync.state === 'error' ? 'Could not connect'
+                  : 'Not linked'}
+              </span>
+            </div>
+            <section className="sc-link" aria-label="Link a phone">
+              <div className="sc-qr" data-state={sync.state} data-how={ready ? how : undefined}>
+                {ready ? (
+                  // the QR code or the typed code, one at a time: the switch slides one out and the other in. The code
+                  // is not boxed in the QR square: the frame widens and fades, and the digits stand in their own slots.
+                  <div className="sc-swap">
+                    <div className="sc-face sc-face-qr" data-on={how === 'qr'} aria-hidden={how !== 'qr'}><QrCode value={sync.url!} /></div>
+                    <div className="sc-face sc-face-code" data-on={how === 'code'} aria-hidden={how !== 'code'}>
+                      <div className="sc-otp" role="img" aria-label={`Code ${showCode(sync.code!)}`}>
+                        {sync.code!.split('').map((d, i) => (
+                          <Fragment key={i}>
+                            {i === 3 && <span className="sc-otp-sep" aria-hidden />}
+                            <span className="sc-otp-slot" style={{ '--i': i } as React.CSSProperties}>{d}</span>
+                          </Fragment>
+                        ))}
+                      </div>
+                      <span className="sc-host">{linkHost()}/grade/link</span>
+                    </div>
+                  </div>
+                ) : sync.state === 'connected' ? (
+                  <div className="sc-qr-ph"><Ico n="phone" s={30} /><span>Linked</span></div>
+                ) : sync.state === 'starting' || sync.state === 'waiting' ? (
+                  <div className="sc-qr-ph"><Ico n="qr" s={28} /><span>Preparing…</span></div>
+                ) : (
+                  <div className="sc-qr-ph"><Ico n={sync.state === 'error' ? 'warn' : 'qr'} s={28} /><span>{sync.state === 'error' ? 'Offline' : 'Paused'}</span></div>
+                )}
+              </div>
+              <div className="sc-link-body">
+                <h2>{sync.state === 'connected' ? 'Scanning from your phone' : 'Scan with your phone'}</h2>
+                {sync.asking ? (
+                  <div className="sc-ask" role="alert">
+                    <b>{sync.asking} wants to link</b>
+                    <span>Allow it only if it is your phone.</span>
+                    <div className="sc-link-acts">
+                      <button type="button" className="btn primary sm" onClick={sync.allow}><Ico n="check" s={16} />Allow</button>
+                      <button type="button" className="btn ghost sm" onClick={sync.deny}>Deny</button>
+                    </div>
+                  </div>
+                ) : ready ? (
+                  <>
+                    <div className="seg sc-switch" role="group" aria-label="Link with" data-how={how}>
+                      <button type="button" aria-pressed={how === 'qr'} onClick={() => setHow('qr')}><Ico n="qr" s={15} />QR code</button>
+                      <button type="button" aria-pressed={how === 'code'} onClick={() => setHow('code')}><Ico n="key" s={15} />Code</button>
+                    </div>
+                    <p className="sc-how">
+                      <span data-on={how === 'qr'} aria-hidden={how !== 'qr'}>Point your phone’s camera at the code.</span>
+                      <span data-on={how === 'code'} aria-hidden={how !== 'code'}>Open the link on your phone and type the code.</span>
+                    </p>
+                  </>
+                ) : (
+                  <p>{sync.state === 'connected' ? 'Papers show here as you scan.' : 'Each paper you scan comes straight here.'}</p>
+                )}
+                {sync.isLocalhost && sync.state !== 'connected' && (
+                  <p className="sc-link-warn"><Ico n="warn" s={15} />Phones can’t open localhost. Use your network address.</p>
+                )}
+                {sync.state === 'error' && sync.error && (
+                  <p className="sc-link-warn"><Ico n="warn" s={15} />{sync.error}</p>
+                )}
+                <div className="sc-link-acts">
+                  {sync.state === 'waiting' && (
+                    <>
+                      <button type="button" className="btn ghost sm" onClick={copyUrl}><Ico n={copied ? 'check' : 'copy'} s={16} />{copied ? 'Copied' : 'Copy link'}</button>
+                      <button type="button" className="btn ghost sm" onClick={sync.refresh}><Ico n="refresh" s={16} />New code</button>
+                    </>
+                  )}
+                  {sync.state === 'connected' && (
+                    <>
+                      <button type="button" className="btn sm" onClick={sync.refresh}><Ico n="qr" s={16} />Switch phone</button>
+                      <button type="button" className="btn ghost sm" onClick={sync.stop}>Disconnect</button>
+                    </>
+                  )}
+                  {(sync.state === 'idle' || sync.state === 'error') && (
+                    <button type="button" className="btn sm" onClick={sync.start}>
+                      <Ico n={sync.state === 'error' ? 'refresh' : 'qr'} s={16} />{sync.state === 'error' ? 'Try again' : 'Show QR code'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </section>
+          </>
+        );
+      })()}
+
+      {local(showPairCard)}
       {(!keyed || (toResults && papers.length > 0)) && (
         <div className="sc-under">
-          {!keyed && <span className="sc-note"><Ico n="warn" s={16} />{linkedMode ? 'No answer key set on the laptop yet.' : 'Set the key first to see scores.'}</span>}
+          {!keyed && <span className="sc-note"><Ico n="warn" s={16} />{linkedMode ? 'No answer key on the laptop yet.' : 'Set the key first to see scores.'}</span>}
           {toResults && papers.length > 0 && <button className="link" onClick={toResults}>{papers.length} paper{papers.length > 1 ? 's' : ''} scanned</button>}
         </div>
       )}
@@ -135,77 +243,6 @@ export default function ScanTab({
         <button type="button" className="btn ghost sm sc-pair-toggle" onClick={() => { setShowPhonePair(true); sync.start(); }}>
           <Ico n="qr" s={17} />Link another phone
         </button>
-      )}
-
-      {showPairCard && sync && (
-        <section className="sc-link" aria-label="Link a phone">
-          <div className="sc-qr" data-state={sync.state}>
-            {sync.state === 'waiting' && sync.url ? (
-              <QrCode value={sync.url} />
-            ) : sync.state === 'connected' ? (
-              <div className="sc-qr-ph"><Ico n="phone" s={30} /><span>Linked</span></div>
-            ) : sync.state === 'starting' ? (
-              <div className="sc-qr-ph"><Ico n="qr" s={28} /><span>Preparing…</span></div>
-            ) : (
-              <div className="sc-qr-ph"><Ico n={sync.state === 'error' ? 'warn' : 'qr'} s={28} /><span>{sync.state === 'error' ? 'Offline' : 'Paused'}</span></div>
-            )}
-          </div>
-          <div className="sc-link-body">
-            <span className="sc-status" data-state={sync.state === 'starting' ? 'waiting' : sync.state} aria-live="polite">
-              <i aria-hidden />
-              {sync.state === 'connected' ? `${sync.device} linked · live`
-                : sync.state === 'waiting' ? 'Waiting for phone'
-                : sync.state === 'starting' ? 'Creating link code…'
-                : sync.state === 'error' ? 'Could not connect'
-                : 'Not linked'}
-            </span>
-            <h3>{sync.state === 'connected' ? 'Scanning from your phone' : 'Scan with your phone'}</h3>
-            {sync.asking ? (
-              <div className="sc-ask" role="alert">
-                <b>{sync.asking} wants to link</b>
-                <span>It typed this laptop’s code. Allow it only if it is your phone.</span>
-                <div className="sc-link-acts">
-                  <button type="button" className="btn primary sm" onClick={sync.allow}><Ico n="check" s={16} />Allow</button>
-                  <button type="button" className="btn ghost sm" onClick={sync.deny}>Deny</button>
-                </div>
-              </div>
-            ) : (
-              <p>
-                {sync.state === 'connected'
-                  ? 'Every paper scanned on your phone shows here and in Results at once.'
-                  : 'Point your phone’s camera at the QR code. Papers come straight to this laptop; no account needed.'}
-              </p>
-            )}
-            {sync.state === 'waiting' && sync.code && !sync.asking && (
-              <p className="sc-code">No QR scanner? On your phone open <b>{linkHost()}/grade/link</b> and type <span className="sc-pin">{showCode(sync.code)}</span></p>
-            )}
-            {sync.isLocalhost && sync.state !== 'connected' && (
-              <p className="sc-link-warn"><Ico n="warn" s={15} />Open Easecan on its deployed web link or your local network address — phones cannot open localhost.</p>
-            )}
-            {sync.state === 'error' && sync.error && (
-              <p className="sc-link-warn"><Ico n="warn" s={15} />{sync.error}</p>
-            )}
-            <div className="sc-link-acts">
-              {sync.state === 'waiting' && (
-                <>
-                  <button type="button" className="btn sm" onClick={copyUrl}><Ico n={copied ? 'check' : 'copy'} s={16} />{copied ? 'Copied' : 'Copy link'}</button>
-                  <button type="button" className="btn ghost sm" onClick={sync.refresh}><Ico n="refresh" s={16} />New code</button>
-                </>
-              )}
-              {sync.state === 'connected' && (
-                <>
-                  <button type="button" className="btn sm" onClick={sync.refresh}><Ico n="qr" s={16} />Switch phone</button>
-                  <button type="button" className="btn ghost sm" onClick={sync.stop}>Disconnect</button>
-                </>
-              )}
-              {(sync.state === 'idle' || sync.state === 'error') && (
-                <button type="button" className="btn sm" onClick={sync.start}>
-                  <Ico n={sync.state === 'error' ? 'refresh' : 'qr'} s={16} />{sync.state === 'error' ? 'Try again' : 'Show QR code'}
-                </button>
-              )}
-            </div>
-          </div>
-        </section>
       )}
 
       {!hidePair && sync && recentLive.length > 0 && (

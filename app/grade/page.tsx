@@ -1,12 +1,14 @@
 'use client';
-/* Exams: the teacher's exams, in folders they name (a school year, a term, a class). Add an exam from its Word file
-   (drop it anywhere on the page) or set a blank one up by hand, then open it to key, print, scan and review. */
+/* Exams: the teacher's exams, in folders they name (a school year, a term, a class). Add an exam from its file (Word,
+   PDF, OpenDocument, Rich Text or plain text; drop it anywhere on the page) or set a blank one up by hand, then open it
+   to key, print, scan and review. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Ico from '@/components/icons';
 import { usePersistent } from '@/lib/store';
-import { blankExam, QKind, readExamDocx } from '@/lib/omr/exam';
+import { blankExam, QKind } from '@/lib/omr/exam';
+import { EXAM_ACCEPT, readExamFile } from '@/lib/omr/import';
 import { Folder, GKEYS, GradeExam, newExam, uid } from '@/lib/omr/store';
 import { shortFile, toast } from '@/lib/toast';
 import Panel from '@/components/grade/Panel';
@@ -57,18 +59,15 @@ export default function GradeHome() {
 
   const open = (e: GradeExam) => { setExams(p => [e, ...p.filter(x => x.id !== e.id)]); router.push(`/grade/exam/?id=${e.id}`); };
   const importFile = async (f: File) => {
-    if (!/\.docx$/i.test(f.name) && f.type !== 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
-      toast.warn(/\.doc$/i.test(f.name) ? 'Old .doc file' : 'Not a Word file', /\.doc$/i.test(f.name) ? 'Save it as .docx in Word, then add it.' : `${shortFile(f.name)} is not .docx`); return;
-    }
     setBusy(true);
     try {
-      const ex = await readExamDocx(await f.arrayBuffer(), xml, f.name);
+      const ex = await readExamFile(await f.arrayBuffer(), f.name, xml);
       if (!ex.gradable) { toast.warn('No questions with choices', `${shortFile(f.name)} has no numbered multiple-choice items.`); return; }
       const e = newExam(ex, f.name, target);
       const keyed = ex.keyed ? `, ${ex.keyed} answers found` : '';
       toast.success(`${ex.gradable} questions read`, `${ex.maxChoices} choices max${keyed}`);
       open(e);
-    } catch (err) { toast.error('Could not open file', (err as Error).message); }
+    } catch (err) { toast.error(`Could not open ${shortFile(f.name, 32)}`, (err as Error).message); }
     finally { setBusy(false); }
   };
   const remove = (e: GradeExam) => {
@@ -93,7 +92,7 @@ export default function GradeHome() {
         <div className="g-top-acts">
           <button className="btn ghost" onClick={() => setManual(m => (m ? null : { count: 50, choices: 4, tf: 0 }))} aria-expanded={!!manual}>Blank exam</button>
           <button className="btn primary" onClick={() => input.current?.click()} aria-busy={busy} disabled={busy}>{!busy && <Ico n="upload" s={18} />}{busy ? 'Reading…' : 'Add exam'}</button>
-          <input ref={input} type="file" hidden accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={e => { const f = e.target.files?.[0]; if (f) importFile(f); e.target.value = ''; }} />
+          <input ref={input} type="file" hidden accept={EXAM_ACCEPT} onChange={e => { const f = e.target.files?.[0]; if (f) importFile(f); e.target.value = ''; }} />
         </div>
       </header>
       <Link href="/grade/link/" className="g-linkphone"><Ico n="phone" s={19} /><span><b>Scanning for a laptop?</b> Link this phone with its code</span><Ico n="right" s={17} /></Link>
@@ -127,7 +126,7 @@ export default function GradeHome() {
             <button type="button" className="g-drop" data-over={over} onClick={() => input.current?.click()}>
               <Ico n="doc" s={30} />
               <b>{cur === ALL ? 'Drop your exam here' : 'Nothing in this folder yet'}</b>
-              <span>A Word file (.docx). Highlighted, bold or underlined choices become the key.</span>
+              <span>A Word or PDF file (.odt and .rtf work too). Highlighted, bold or underlined choices become the key.</span>
             </button>
           )}
           <div className="g-list">
