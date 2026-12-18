@@ -3,7 +3,7 @@
    a cross or a line instead of a fill, left blank), then photographed the way a phone does (tilted and turned, near
    or far, the paper curled, a shadow across it, soft focus, noise, JPEG, now and then a corner cut off). Every row's
    reading is compared with what is on the paper. Seeded, so every run draws the same sheets.
-   Run: npx tsx tests/stress.ts [--n 300] [-v]. The figures in the landing page's FAQ come from this run. */
+   Run: npx tsx tests/stress.ts [--n 300] [--ppm 3.4,6.5] [-v]. The figures in the landing page's FAQ come from this run. */
 import sharp from 'sharp';
 import { scanSheet, type Gray } from '../lib/omr/scan';
 import { sheetLayout, type PaperId, type SheetLayout } from '../lib/omr/sheet';
@@ -11,6 +11,7 @@ import { apply, homography, inv, type Pt } from '../lib/omr/geom';
 
 const arg = (k: string, d: string) => (process.argv.includes(k) ? process.argv[process.argv.indexOf(k) + 1] : d);
 const N = +arg('--n', '300'); const verbose = process.argv.includes('-v');
+const PPM = arg('--ppm', '3.4,6.5').split(',').map(Number); // camera pixels per mm on the paper: --ppm 2.8,3.4 tests the scanner's floor
 let seed = 20261218; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)];
 const between = (a: number, b: number) => a + (b - a) * rnd();
@@ -106,7 +107,7 @@ const PAPERS: { paper: PaperId; max: number }[] = [{ paper: 'q-folio', max: 60 }
     if (L.rows.length < count) continue; // more items than the paper holds
     const rows = new Map<number, Row>(L.rows.map(r => [r.q, student(r.bubbles.map(b => b.l))]));
     // the phone: px per mm, a turn, a tilt (the four corners pulled about), margins of desk around the sheet
-    const ppm = between(3.4, 6.5); const turn = between(-14, 14) * (Math.PI / 180); const tilt = between(0, 0.09);
+    const ppm = between(PPM[0], PPM[1]); const turn = between(-14, 14) * (Math.PI / 180); const tilt = between(0, 0.09);
     const cx = L.w / 2, cy = L.h / 2; const c = Math.cos(turn), s = Math.sin(turn);
     const corners: Pt[] = [[0, 0], [L.w, 0], [L.w, L.h], [0, L.h]];
     const placed = corners.map(([x, y]): Pt => {

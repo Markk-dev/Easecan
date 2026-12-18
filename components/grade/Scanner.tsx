@@ -12,8 +12,11 @@
    3. Receive: the sheet lifts off the frozen picture and flies up into the island at the top, which opens with the
       score, the way a phone receives a file. A warning (the same marks as an earlier paper, part of the sheet unread)
       shows there too, never in a toast over the camera.
-   4. Next: nothing is read again until Next is tapped, and then not the same sheet: the scanner waits for the view to
-      change (or for different marks), so a sheet still in view is never saved twice. */
+   4. Next: nothing is read again until Next is tapped, and then not the same sheet. While the sheet just saved is in
+      view, nothing freezes or reads on screen: it is read quietly in the background when it moves, leaves and comes
+      back, or every couple of seconds while it stays, and only a sheet with other marks is taken. So a sheet still in
+      view is never read twice on screen, and a new sheet laid on the same spot is still taken.
+   Closing the scanner cancels a reading under way: nothing is saved after it is gone. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Ico from '@/components/icons';
 import { GradeExam, layoutOf, Paper, passMark, scorePaper } from '@/lib/omr/store';
@@ -35,7 +38,8 @@ const TRACK_EVERY = 90;   // ms between looks, at most
 const STEADY_MS = 450;    // the sheet holds still this long before it is read
 const MIN_PX_MM = 3;      // camera pixels per millimetre the full read needs; farther away, the teacher is asked to come closer
 const GOOD_PX_MM = 4.5;   // below this, a full-resolution photo is taken as well, in case the preview frame reads poorly
-const PHOTO_WAIT = 3000;  // ms the photo may take before the preview frame's reading is kept
+const PHOTO_WAIT = 3000;  // ms the photo may take before the preview frame's reading is kept (only waited for when that reading is weak)
+const QUIET_EVERY = 1800; // ms between quiet reads while the sheet just saved stays in view
 const READ_SIDE = 3840;   // the long side of the frame read in full
 const MIN_FREEZE = 600;   // ms the picture stays frozen, at least, so the moment reads as a capture
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -60,6 +64,64 @@ async function grab(v: HTMLVideoElement, c: HTMLCanvasElement, sx: number, sy: n
   c.width = ow; c.height = oh; const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(v, sx, sy, sw, sh, 0, 0, ow, oh);
   return { img: g.getImageData(0, 0, ow, oh) };
 }
+/* ---------- opening the camera ---------- */
+const CAM_KEY = 'easecan.camera'; // the camera that last gave a picture, so it opens at once next time
+// a 1080p preview: 4K is slow to open, stays black on some phones, and every look at it costs four times as much.
+// Sharpness for the read comes from the photo taken at capture.
+const SIZE = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+/** true once the video shows a picture, false if none comes within `ms` */
+const firstPicture = (v: HTMLVideoElement, ms: number) => new Promise<boolean>(res => {
+  const t0 = performance.now();
+  const look = () => { if (v.readyState >= 2 && v.videoWidth > 0) res(true); else if (performance.now() - t0 > ms) res(false); else setTimeout(look, 120); };
+  look();
+});
+/** The back camera, playing in `v`. Some phones list a back camera (a depth or macro lens) that opens but never sends
+    the browser a picture, and choose it for "the back camera": a camera that stays dark is closed and the next one is
+    tried, by name once the phone has given the names. The one that works is remembered. Returns null if the scanner
+    closed meanwhile; throws NotAllowedError when camera access is refused, NoPicture (with the cameras tried) when none
+    gave a picture. */
+async function openCamera(v: HTMLVideoElement, live: () => boolean, hold: (s: MediaStream | null) => void, retrying: () => void): Promise<MediaStream | null> {
+  const md = navigator.mediaDevices; const done = new Set<string>(); const dark: string[] = []; let named = false;
+  let saved = ''; try { saved = localStorage.getItem(CAM_KEY) || ''; } catch { /* private mode */ }
+  const plan: MediaTrackConstraints[] = [];
+  if (saved) plan.push({ deviceId: { exact: saved }, ...SIZE });
+  plan.push({ facingMode: { ideal: 'environment' }, ...SIZE }, { facingMode: { ideal: 'environment' } });
+  // every back camera by its id, the main one ("camera2 0") first, then any camera at all
+  const name = async () => {
+    if (named) return; named = true;
+    try {
+      const all = (await md.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.deviceId);
+      const back = all.filter(d => /back|rear|environment/i.test(d.label)); const num = (d: MediaDeviceInfo) => +(d.label.match(/\d+/)?.[0] ?? 99);
+      (back.length ? back : all).sort((a, b) => num(a) - num(b)).forEach(d => plan.push({ deviceId: { exact: d.deviceId }, ...SIZE }));
+    } catch { /* no list: the last try below */ }
+    plan.push({ ...SIZE });
+  };
+  for (let i = 0; i < plan.length; i++) {
+    const c = plan[i]; const want = (c.deviceId as { exact?: string } | undefined)?.exact;
+    if (want && done.has(want)) continue; // a camera already tried, listed again by name
+    if (i > 0) retrying();
+    let s: MediaStream;
+    try { s = await md.getUserMedia({ audio: false, video: c }); }
+    catch (err) {
+      const n = (err as Error).name; if (n === 'NotAllowedError' || n === 'SecurityError') throw err;
+      if (want === saved) try { localStorage.removeItem(CAM_KEY); } catch { /* */ }
+      await name(); continue;
+    }
+    if (!live()) { s.getTracks().forEach(t => t.stop()); return null; }
+    hold(s);
+    const track = s.getVideoTracks()[0]; const id = track?.getSettings().deviceId || want || '';
+    if (id) done.add(id);
+    v.srcObject = s; v.play().catch(() => { /* the picture is watched for below */ });
+    if (await firstPicture(v, i === 0 ? 4000 : 3500)) { try { if (id) localStorage.setItem(CAM_KEY, id); } catch { /* */ } return s; }
+    if (!live()) return null;
+    dark.push((track?.label || '').replace(/,?\s*facing (back|front)/i, '').trim().slice(0, 24) || `camera ${dark.length + 1}`); // "camera2 0"
+    s.getTracks().forEach(t => t.stop()); hold(null); v.srcObject = null;
+    if (want === saved) try { localStorage.removeItem(CAM_KEY); } catch { /* */ }
+    await name(); await sleep(250); // the phone lets go of a camera before the next one opens
+  }
+  throw Object.assign(new Error(''), { name: 'NoPicture', tried: [...new Set(dark)] });
+}
+
 const moved = (a: Box, b: Box, k: number) => Math.hypot(a.cx - b.cx, a.cy - b.cy) > a.size * k || Math.abs(a.size - b.size) > a.size * k;
 
 export default function Scanner({ e, reader, linked, count, save, undo, review, onClose }: {
@@ -84,8 +146,15 @@ export default function Scanner({ e, reader, linked, count, save, undo, review, 
   const eRef = useRef(e); eRef.current = e;
   const layout = useMemo(() => layoutOf(e), [e]); const LRef = useRef(layout); LRef.current = layout; // sent to the worker once, not every frame
   const saveRef = useRef(save); saveRef.current = save;
+  const closeRef = useRef(onClose); closeRef.current = onClose; // the camera never restarts because the parent re-rendered
+  // the scanner is gone: a reading still under way is dropped, and its timers with it
+  const gone = useRef(false); const timers = useRef(new Set<number>());
+  const later = useCallback((f: () => void, ms: number) => { const id = window.setTimeout(() => { timers.current.delete(id); if (!gone.current) f(); }, ms); timers.current.add(id); }, []);
+  useEffect(() => { const ts = timers.current; gone.current = false; return () => { gone.current = true; ts.forEach(clearTimeout); ts.clear(); }; }, []);
   const lastSig = useRef(''); const lastBox = useRef<Box | null>(null);
-  const clear = useRef<{ box: Box; until: number } | null>(null); // after Next: wait for the view to change
+  /** after Next: the sheet just saved, by its marks (sig) and where it was last seen (box: null once it left the view or
+      moved); checked: when it was last read quietly */
+  const clear = useRef<{ sig: string; box: Box | null; checked: number } | null>(null);
   const reduce = useRef(false);
 
   // the camera's picture is shown whole (object-fit: contain); this maps a video pixel to the stage
@@ -148,21 +217,10 @@ export default function Scanner({ e, reader, linked, count, save, undo, review, 
       try {
         // browsers give no camera to a page on plain http (other than localhost): say so, not a script error
         if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error(''), { name: window.isSecureContext ? 'NoCameraApi' : 'NotSecure' });
-        // a 1080p preview: a 4K one is slow to open, can stay black on some phones, and every look at it costs four times
-        // as much. Sharpness for the read comes from the photo taken at capture (below).
-        const open = (video: MediaTrackConstraints) => navigator.mediaDevices.getUserMedia({ audio: false, video });
-        let s: MediaStream;
-        try { s = await open({ facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }); }
-        catch (err) {
-          if ((err as Error).name === 'NotAllowedError' || !alive) throw err;
-          s = await open({ facingMode: { ideal: 'environment' } }); // a camera that refuses those sizes: whatever it offers
-        }
-        if (!alive) { s.getTracks().forEach(t => t.stop()); return; }
-        stream.current = s; const v = video.current!; v.srcObject = s;
         // the first picture, or a clear message: never a black screen that says it is starting for ever
-        const playing = await Promise.race([v.play().then(() => true, () => false), sleep(8000).then(() => false)]);
-        if (!alive) return;
-        if (!playing && v.readyState < 2) throw Object.assign(new Error(''), { name: 'NoPicture' });
+        const v = video.current!;
+        const s = await openCamera(v, () => alive, x => { stream.current = x; }, () => setHint('Trying another camera…'));
+        if (!s || !alive) return;
         const track = s.getVideoTracks()[0]; const caps = (track.getCapabilities?.() || {}) as MediaTrackCapabilities & { zoom?: { min: number; max: number; step: number }; torch?: boolean; focusMode?: string[] };
         // keep refocusing as the sheet comes closer: a soft picture is what makes marks hard to find
         if (caps.focusMode?.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] }).catch(() => {});
@@ -179,22 +237,24 @@ export default function Scanner({ e, reader, linked, count, save, undo, review, 
           } catch { /* the preview alone */ }
         }
       } catch (err) {
-        onClose();
+        if (!alive) return;
+        closeRef.current();
         const why: Record<string, string> = {
           NotAllowedError: 'Allow camera access, or add photos instead.',
           NotSecure: 'Browsers turn the camera on only for https links. Open the app’s https link, or add photos instead.',
           NoCameraApi: 'This browser cannot use the camera. Add photos instead.',
           NotFoundError: 'No camera was found. Add photos instead.',
           NotReadableError: 'Another app is using the camera. Close it and try again.',
-          NoPicture: 'The camera did not start. Close other apps that use it and try again, or add photos instead.',
+          NoPicture: 'No camera on this phone gave a picture. Restart the browser and try again, or add photos instead.',
         };
-        toast.error('Camera unavailable', why[(err as Error).name] || (err as Error).message || 'Add photos instead.');
+        const tried = (err as { tried?: string[] }).tried; // the cameras that stayed dark, named, to tell what went wrong on a phone
+        toast.error('Camera unavailable', tried?.length ? `No picture from ${tried.join(', ')}. Restart the browser, or add photos instead.` : why[(err as Error).name] || (err as Error).message || 'Add photos instead.');
       }
     })();
     const onResize = () => placeGuides(lastBox.current);
     window.addEventListener('resize', onResize);
     return () => { alive = false; cancelAnimationFrame(shown.current.raf); photo.current = null; delete document.body.dataset.cam; window.removeEventListener('resize', onResize); stream.current?.getTracks().forEach(t => t.stop()); stream.current = null; };
-  }, [go, onClose, placeGuides]);
+  }, [go, placeGuides]);
 
   /** freeze, read the frame once at full size, then receive it, or say what went wrong */
   const capture = useCallback(async (box: Box) => {
@@ -235,11 +295,11 @@ export default function Scanner({ e, reader, linked, count, save, undo, review, 
         }
       } catch { /* keep the preview frame's reading */ }
     }
-    if (phaseRef.current !== 'read') return;
+    if (gone.current || phaseRef.current !== 'read') return;
     const res = r0;
     if (!res || !res.ok) return fail(res?.reason ? 'Could not read it. Hold the sheet flat, in good light.' : 'Could not read it. Try again a little closer.');
-    if (sigOf(res) === lastSig.current) { // the sheet just saved, still in view: look again in a few seconds, quietly
-      clear.current = { box, until: Date.now() + 3000 };
+    if (sigOf(res) === lastSig.current) { // the sheet just saved, still in view: from now on it is only read quietly
+      clear.current = { sig: lastSig.current, box, checked: performance.now() };
       thumb.current?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: 'forwards' });
       video.current?.play().catch(() => {}); setHint('Already saved. Show the next sheet'); go('find'); return;
     }
@@ -262,10 +322,11 @@ export default function Scanner({ e, reader, linked, count, save, undo, review, 
   };
 
   const receive = (res: ScanResult) => {
+    if (gone.current) return;
     const out = saveRef.current(res);
     lastSig.current = sigOf(res); setPartial(null);
     beep(true); fly();
-    window.setTimeout(() => {
+    later(() => {
       if (phaseRef.current !== 'read' && phaseRef.current !== 'partial') return;
       setGot(out); go('got'); video.current?.play().catch(() => {});
     }, reduce.current ? 120 : 640);
@@ -275,12 +336,12 @@ export default function Scanner({ e, reader, linked, count, save, undo, review, 
     setHint(msg); go('fail'); beep(false);
     thumb.current?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: 'forwards' });
     video.current?.play().catch(() => {});
-    window.setTimeout(() => { if (phaseRef.current === 'fail') { setHint('Point at an answer sheet'); go('find'); } }, 1500);
+    later(() => { if (phaseRef.current === 'fail') { setHint('Point at an answer sheet'); go('find'); } }, 1500);
   };
 
   const next = () => {
     setGot(null); setPartial(null); setSteady(0);
-    if (lastBox.current) clear.current = { box: lastBox.current, until: Date.now() + 2500 };
+    clear.current = { sig: lastSig.current, box: lastBox.current, checked: performance.now() };
     thumb.current?.getAnimations().forEach(a => a.cancel()); if (thumb.current) thumb.current.style.opacity = '0';
     setHint('Show the next sheet'); go('find');
   };
@@ -313,21 +374,41 @@ export default function Scanner({ e, reader, linked, count, save, undo, review, 
         if (!box) {
           // one look that misses keeps the guides where they were; the next searches the whole frame, the low-contrast way
           miss++; pass++;
-          if (miss >= 3 || !lastBox.current) { if (miss >= 3) clear.current = null; lastBox.current = null; placeGuides(null); drop(); setHint(t?.seen ? 'Fit the whole sheet in view' : clear.current ? 'Show the next sheet' : 'Point at an answer sheet'); }
+          if (miss >= 3 && clear.current) clear.current.box = null; // it left the view: when a sheet comes back, read it quietly first
+          if (miss >= 3 || !lastBox.current) { lastBox.current = null; placeGuides(null); drop(); setHint(t?.seen ? 'Fit the whole sheet in view' : clear.current ? 'Show the next sheet' : 'Point at an answer sheet'); }
         } else {
           miss = 0; lastBox.current = box;
-          const cl = clear.current;
-          if (cl && (moved(cl.box, box, 0.25) || Date.now() > cl.until)) clear.current = null;
           // close enough for the preview to read, or for the photo taken at capture
           const near = box.ppm >= MIN_PX_MM || (!!photo.current && box.ppm * photo.current.scale >= MIN_PX_MM + 1);
           placeGuides(box, t!.ok);
-          if (clear.current) { drop(); setHint('Show the next sheet'); }
-          else if (!t!.ok) { drop(); setHint('Fit the whole sheet in view'); }
-          else if (!near) { drop(); setHint('Move a little closer'); }
+          const cl = clear.current;
+          if (cl) setHint('Show the next sheet');
+          if (!t!.ok) { drop(); if (!cl) setHint('Fit the whole sheet in view'); }
+          else if (!near) { drop(); if (!cl) setHint('Move a little closer'); }
           else {
             if (!prev || moved(prev, box, 0.02)) { since = performance.now(); looks = 0; }
-            prev = box; looks++; setSteady(1); setHint('Hold still…');
-            if (looks >= 3 && performance.now() - since >= STEADY_MS) { drop(); capture(box); }
+            prev = box; looks++;
+            const still = looks >= 3 && performance.now() - since >= STEADY_MS;
+            if (!cl) { setSteady(1); setHint('Hold still…'); if (still) { drop(); capture(box); } }
+            else {
+              // the sheet just saved is in view, or one like it. Moved far, or back after leaving: read it quietly as
+              // soon as it is still; staying put: every QUIET_EVERY ms. Only other marks end the wait, and that sheet
+              // is taken at once.
+              if (cl.box && moved(cl.box, box, 0.25)) cl.box = null;
+              if (still && performance.now() - cl.checked >= (cl.box ? QUIET_EVERY : 0)) {
+                let other = false;
+                try {
+                  const W2 = v.videoWidth, H2 = v.videoHeight, f = Math.min(1, READ_SIDE / Math.max(W2, H2));
+                  const r = await reader.scan(await grab(v, small, 0, 0, W2, H2, Math.round(W2 * f), Math.round(H2 * f)), LRef.current);
+                  other = r.ok && r.quality.readable >= 0.85 && sigOf(r) !== cl.sig;
+                } catch { /* look again next time */ }
+                if (!alive) break;
+                if (phaseRef.current === 'find' && clear.current === cl) {
+                  if (other) { clear.current = null; drop(); capture(box); }
+                  else { cl.box = box; cl.checked = performance.now(); }
+                }
+              }
+            }
           }
         }
         // a slow phone gets breathing room: never more than two thirds of the time spent looking
@@ -381,7 +462,7 @@ export default function Scanner({ e, reader, linked, count, save, undo, review, 
       </div>
 
       <div ref={stage} className="cam-stage">
-        <video ref={video} playsInline muted />
+        <video ref={video} playsInline muted autoPlay />
         <div ref={guides} className="cam-guides" data-found="false" data-steady={steady > 0 || undefined} aria-hidden>
           <svg><path ref={edgePath} /></svg><i /><i /><i /><i />
         </div>
