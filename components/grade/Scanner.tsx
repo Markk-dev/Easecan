@@ -19,7 +19,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Ico from '@/components/icons';
 import { GradeExam, layoutOf, Paper, paperVerdict, rosterNames, scorePaper } from '@/lib/omr/store';
-import { comparePapers, settle, type ScanResult } from '@/lib/omr/scan';
+import { comparePapers, MAX_FRAMES, settle, type ScanResult } from '@/lib/omr/scan';
 import { toast } from '@/lib/toast';
 import { beep, Frame, Reader } from './reader';
 
@@ -36,13 +36,15 @@ const NEAR_SIDE = 800;    // the long side of the part of the frame around a hel
 const TRACK_EVERY = 60;   // ms between looks, at most
 const STILL_SPEED = 0.14; // the sheet counts as still below this much of its own size a second
 const STILL_MS = 180;     // and is read once it has been still this long
-const FAR_WAIT = 900;     // a small sheet that could come closer waits this long first, with a word about it
+const FAR_WAIT = 900;     // a sheet too small for the preview to read (only the camera's photo reads it, slowly) waits this long first, with a word about it
 const READ_FOR = 2600;    // ms spent reading one sheet at most (two frames at least, more while an answer is in doubt)
-const PAIR_GAP = 90;      // ms between the two frames read at once, so they are two pictures and not one
+const PAIR_GAP = 90;      // ms between the two frames read at once, so they are two pictures and not one, where the browser
+                          // cannot say when the camera's next picture comes (it can almost everywhere: then that one is read)
 const SHAKY = 0.24;       // a frame softer than this (its blur against a bubble's radius) is left out while there is time
 const FOCUS_EVERY = 1200; // ms between telling the camera where the sheet is, at most
+const FOCUS_SETTLE = 300; // ms a camera takes to focus where it was told: no frame is read in that time, it would be soft
 const MIN_PX_MM = 3;      // camera pixels per millimetre the full read needs; farther away, the teacher is asked to come closer
-const GOOD_PX_MM = 4.5;   // from here on it reads at once
+const GOOD_PX_MM = 4.5;   // under this, a word that closer reads better (it still reads at once from MIN_PX_MM)
 const PHOTO_WAIT = 3000;  // ms the photo may take before the preview frame's reading is kept (only waited for when that reading is weak)
 const QUIET_EVERY = 1000; // ms between quiet reads while the sheet just saved stays in view
 const READ_SIDE = 3840;   // the long side of the frame read in full
@@ -315,19 +317,15 @@ export default function Scanner({ e, reader, linked, count, save, finish, undo, 
   const receive = useCallback(async (res: ScanResult, box: Box | null) => {
     const v = video.current, t = thumb.current; if (gone.current || !v || !t) return;
     go('read'); setHint('Got it'); setPartial(null); setAgain(false); setSteady(false); waiting.current = null;
-    v.pause();
-    const c = document.createElement('canvas');
-    // once more on the frozen frame itself, so the cut-out lies exactly on the paper; if that takes long, the last
-    // outline will do
-    if (box) { const l = await within(look(c, box, 0), 220); if (l?.box && l.t.ok) box = l.box; c.width = c.height = 0; }
-    if (gone.current || phaseRef.current !== 'read') return;
+    v.pause(); const at = performance.now();
     const out = saveRef.current(res); const s = scorePaper(e, out.paper.answers, out.paper.overrides);
     // the same answers as another paper: the same paper again, or only two students who agree?
     const alike = sitting.current.map(x => comparePapers(x, res));
     const maybe = alike.includes('maybe') || (!!out.dup && !alike.length);
     const note = alike.includes('same') ? 'same' : maybe && s.score < s.total ? 'maybe' : null; // two perfect papers are nothing to remark on
     sitting.current = [{ answers: res.answers, strip: res.strip }, ...sitting.current].slice(0, 150);
-    last.current = { read: res, box, left: false };
+    const held = last.current = { read: res, box, left: false };
+    // the beep and the flash the moment the paper is read; the look below only places the paper that flies
     if (soundOn.current) beep(true); else navigator.vibrate?.(30);
     flash.current?.animate([{ opacity: 0 }, { opacity: 0.45 }, { opacity: 0 }], { duration: 260, easing: 'ease-out' });
     const open = () => {
@@ -335,6 +333,11 @@ export default function Scanner({ e, reader, linked, count, save, finish, undo, 
       setName(''); setNaming(false); setGot({ ...out, note }); go('got'); video.current?.play().catch(() => {});
     };
     if (!box || reduce.current) { later(open, 160); return; }
+    // once more on the frozen frame itself, so the cut-out lies exactly on the paper; if that takes long, the last
+    // outline will do. It is done while the picture stands still, so it costs no time.
+    const c = document.createElement('canvas');
+    const seen = await within(look(c, box, 0), 220); if (seen?.box && seen.t.ok) { box = seen.box; held.box = box; } c.width = c.height = 0;
+    if (gone.current || phaseRef.current !== 'read') return;
     // the paper, cut out of the frozen frame along its own edges and laid exactly over it: this is what flies to the island
     const xs = box.edge.map(p => p[0]), ys = box.edge.map(p => p[1]);
     const sx = Math.max(0, Math.min(...xs)), sy = Math.max(0, Math.min(...ys));
@@ -357,7 +360,7 @@ export default function Scanner({ e, reader, linked, count, save, finish, undo, 
         { transform: `translate(${dx}px, ${dy}px) scale(${m}, ${m})`, opacity: 0, offset: 1 },
       ], { duration: FLY_MS, easing: 'cubic-bezier(.6, 0, .4, 1)', fill: 'forwards' });
       later(open, FLY_MS * 0.8);
-    }, FREEZE_MS);
+    }, Math.max(0, FREEZE_MS - (performance.now() - at)));
   }, [e, go, later, look, toStage]);
   const receiveRef = useRef(receive); receiveRef.current = receive;
 
@@ -385,7 +388,7 @@ export default function Scanner({ e, reader, linked, count, save, finish, undo, 
     /** Focus and light the picture for the sheet: once the corner marks have found it, the camera is told where it lies,
         so it focuses and sets its exposure on the paper and not on the desk round it; when the sheet is lost, on the
         middle again. Chrome on Android (pointsOfInterest); elsewhere nothing happens. */
-    let focused: { x: number; y: number; at: number } | null = null; let canFocus: boolean | null = null;
+    let focused: { x: number; y: number; at: number } | null = null; let canFocus: boolean | null = null; let focusAt = 0;
     const focusOn = (box: Box | null) => {
       const t = stream.current?.getVideoTracks()[0]; const v = video.current; if (!t || !v?.videoWidth) return;
       if (canFocus === null) canFocus = 'pointsOfInterest' in ((t.getSettings?.() || {}) as object);
@@ -393,10 +396,16 @@ export default function Scanner({ e, reader, linked, count, save, finish, undo, 
       const x = box ? box.cx / v.videoWidth : 0.5, y = box ? box.cy / v.videoHeight : 0.5; const now = performance.now();
       if (!box && !focused) return;
       if (focused && (now - focused.at < FOCUS_EVERY || Math.hypot(focused.x - x, focused.y - y) < 0.08)) return;
-      focused = box ? { x, y, at: now } : null;
+      focused = box ? { x, y, at: now } : null; focusAt = now;
       t.applyConstraints({ advanced: [{ pointsOfInterest: [{ x, y }] } as MediaTrackConstraintSet] }).catch(() => { canFocus = false; });
     };
 
+    /** the camera's next picture, so the second of two frames read at once is another picture and not the same one twice */
+    const nextPicture = () => new Promise<void>(res => {
+      const v = video.current as (HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number }) | null;
+      if (!v?.requestVideoFrameCallback) { setTimeout(res, PAIR_GAP); return; }
+      const t = setTimeout(res, PAIR_GAP * 3); v.requestVideoFrameCallback(() => { clearTimeout(t); res(); });
+    });
     const frame = async () => {
       const v = video.current!; const W = v.videoWidth, H = v.videoHeight, f = Math.min(1, READ_SIDE / Math.max(W, H));
       return reader.scan(await grab(v, full, 0, 0, W, H, Math.round(W * f), Math.round(H * f)), LRef.current);
@@ -412,7 +421,7 @@ export default function Scanner({ e, reader, linked, count, save, finish, undo, 
       return reader.scan(img, LRef.current);
     };
     /** Read frames of the held sheet and judge them together (settle, in lib/omr/scan.ts): never fewer than two, more
-        while an answer is still in doubt, at most four. A phone with two readers reads the first two at once. A frame a
+        while an answer is still in doubt, at most four. A phone with two readers reads them two at a time. A frame a
         moving hand blurred is left out while there is time for a sharper one. One frame can be blurred or catch the
         light on the pencil; what several frames agree on is what the paper says. */
     const readOnce = async () => {
@@ -420,23 +429,32 @@ export default function Scanner({ e, reader, linked, count, save, finish, undo, 
       const stale = () => !alive || mine !== run || phaseRef.current !== 'find';
       const time = () => performance.now() - mine.from < READ_FOR;
       try {
-        const pair = !mine.reads.length && reader.desks > 1;
-        const got = await Promise.all(pair ? [within(frame(), 5000), sleep(PAIR_GAP).then(() => within(frame(), 5000))] : [within(frame(), 5000)]);
+        // two frames at once on a phone with two readers: the first two, and the next two when those leave a doubt
+        const pair = reader.desks > 1 && MAX_FRAMES - mine.reads.length >= 2;
+        const got = await Promise.all(pair ? [within(frame(), 5000), nextPicture().then(() => within(frame(), 5000))] : [within(frame(), 5000)]);
         if (stale()) return;
+        let had = mine.reads.length; // frames judged already, in an earlier round
         for (let r of got) {
           if (!r) continue;
-          if (weak(r) && photo.current && !mine.photo) {
+          // the photo only where the preview is too coarse for the sheet: on a phone it takes seconds (the photo itself,
+          // then a picture several times the size to read), and the preview reads every sheet nearer than that well
+          // (tests/compare.ts distance: no answer wrong without a flag down to 2.3 px/mm)
+          if (weak(r) && photo.current && !mine.photo && (r.ok ? r.quality.pxPerMm : lastBox.current?.ppm ?? 0) < MIN_PX_MM) {
             mine.photo = true;
             try { const p = await still(); if (p && (!r.ok || worth(p) > worth(r))) r = p; } catch { /* keep the preview's reading */ }
             if (stale()) return;
           }
           if (!r.ok) { if (++mine.fails % 3 === 0) setHint('Hold it flat, in good light'); continue; }
           if ((r.quality.blur ?? 0) > SHAKY && time()) { setHint('Hold still'); continue; }
-          if (mine.reads.length && comparePapers(mine.reads[mine.reads.length - 1], r) === 'other') { mine.reads = []; mine.from = performance.now(); } // another sheet was laid on top meanwhile
+          if (mine.reads.length && comparePapers(mine.reads[mine.reads.length - 1], r) === 'other') { mine.reads = []; had = 0; mine.from = performance.now(); } // another sheet was laid on top meanwhile
           mine.reads.push(r);
         }
         if (!mine.reads.length) return;
-        const st = settle(mine.reads, LRef.current); const m = st.result;
+        // judged a frame at a time, in the order read, as if they had come one after another: the frame read alongside
+        // only saves waiting for it, and never changes what the one before would have settled
+        let st = settle(mine.reads, LRef.current);
+        for (let n = Math.max(2, had + 1); n < mine.reads.length; n++) { const one = settle(mine.reads.slice(0, n), LRef.current); if (one.done) { st = one; break; } }
+        const m = st.result;
         if (!st.done && time()) return; // one more frame
         const wt = waiting.current;
         if (wt) {
@@ -488,6 +506,9 @@ export default function Scanner({ e, reader, linked, count, save, finish, undo, 
           was = { box, at: seen!.at, vel };
           const quick = vel.reduce((s, v) => s + Math.hypot(v[0], v[1]), 0) / 4 * 1000 > box.size * STILL_SPEED * 0.5; // a still sheet is not led: the outline rests on it
           placeGuides(box, whole, seen!.marks, quick ? vel : null, seen!.at);
+          // the camera is told where the sheet is as soon as it is seen whole, not as reading starts: it has focused by
+          // the time the sheet is held still, and the frames read are sharp
+          if (whole && !run.from) focusOn(box);
           // close enough for the preview to read, or for the photo
           const near = box.ppm >= MIN_PX_MM || (!!photo.current && box.ppm * photo.current.scale >= MIN_PX_MM + 1);
           const far = box.ppm < GOOD_PX_MM && box.size < Math.hypot(v.videoWidth, v.videoHeight) * 0.62; // it reads, but there is room to come closer
@@ -500,8 +521,8 @@ export default function Scanner({ e, reader, linked, count, save, finish, undo, 
             const speed = prev ? (Math.hypot(box.cx - prev.box.cx, box.cy - prev.box.cy) + Math.abs(box.size - prev.box.size)) / box.size / dt : Infinity; // of its own size, a second
             if (speed > STILL_SPEED) { since = now; looks = 0; if (speed > STILL_SPEED * 5) run = fresh(); }
             prev = { box, at: seen!.at }; looks++;
-            const held = looks >= 2 && now - since >= (far ? FAR_WAIT : STILL_MS); const due = !wt || now - wt.checked >= (wt.box ? QUIET_EVERY : 0);
-            setSteady(looks >= 2 && newer); if (looks >= 2) focusOn(box);
+            const held = looks >= 2 && now - since >= (box.ppm < MIN_PX_MM ? FAR_WAIT : STILL_MS) && now - focusAt >= FOCUS_SETTLE; const due = !wt || now - wt.checked >= (wt.box ? QUIET_EVERY : 0);
+            setSteady(looks >= 2 && newer);
             if (newer && run.fails < 3) setHint(far ? 'Closer reads better' : 'Hold still');
             if (held && due) void readOnce();
           }
@@ -522,9 +543,10 @@ export default function Scanner({ e, reader, linked, count, save, finish, undo, 
   const verdict = got ? paperVerdict(e, got.paper.answers, got.paper.overrides) : null; const pass = verdict !== 'fail';
   const names = useMemo(() => rosterNames(e), [e]);
   const typed = name.trim().toLowerCase(); const picks = naming && typed ? names.filter(n => n.toLowerCase().includes(typed) && n.toLowerCase() !== typed).slice(0, 3) : [];
-  // the score is in the ring; beside it, the verdict, then what Next does with the paper
+  // the score is in the ring; beside it, the verdict, then what Next does with the paper (on a linked phone, only how
+  // many marks are left to check: Next sending it on goes without saying)
   const check = verdict === 'check' && !!s?.flags;
-  const under = !s ? '' : [check ? 'Before pass or fail' : !s.total ? 'No answer key yet' : linked ? 'Send to laptop' : 'Saved', !check && s.flags ? `${s.flags} to check` : !check && got?.note === 'maybe' ? 'same answers as another' : ''].filter(Boolean).join(' · ');
+  const under = !s ? '' : [check ? 'Before pass or fail' : !s.total ? 'No answer key yet' : linked ? '' : 'Saved', !check && s.flags ? `${s.flags} to check` : !check && got?.note === 'maybe' ? 'same answers as another' : ''].filter(Boolean).join(' · ');
   const said = s && <><b>{!s.total ? 'Saved' : check ? `Check ${s.flags} mark${s.flags > 1 ? 's' : ''}` : pass ? 'Passed' : 'Failed'}</b><span>{under}</span></>;
 
   return (
@@ -590,8 +612,8 @@ export default function Scanner({ e, reader, linked, count, save, finish, undo, 
   );
 }
 
-/** a paper lands in the island like a drop in water: the island dips and rises, fine rings run out from under it
-    (components/grade/motion.ts), then light runs out over the picture, with a few sparks */
+/** a paper lands in the island: the island dips and rises (components/grade/motion.ts) and a few sparks fly out. Only
+    small transforms: anything big drawn over the live camera (the rings and light that ran out here) stutters on a phone */
 function Burst({ island }: { island: React.RefObject<HTMLDivElement | null> }) {
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -601,14 +623,12 @@ function Burst({ island }: { island: React.RefObject<HTMLDivElement | null> }) {
       // the Anime.js editor, in development only, on ?editor: loaded before the timeline so it sees it
       if (process.env.NODE_ENV === 'development' && new URLSearchParams(location.search).has('editor')) await import('@animatorkit/editor').catch(() => null);
       const { paperLands } = await import('./motion'); if (dead) return;
-      tl = paperLands(isl, el.querySelectorAll<HTMLElement>('.isl-ring'));
+      tl = paperLands(isl);
     })();
     return () => { dead = true; tl?.revert(); };
   }, [island]);
   return (
     <div ref={root} className="isl-burst" aria-hidden>
-      <i className="isl-ring" /><i className="isl-ring" /><i className="isl-ring" />
-      <i className="isl-wave" /><i className="isl-wave two" />
       {Array.from({ length: 12 }, (_, i) => <b key={i} style={{ '--a': `${8 + i * 15}deg`, '--d': `${64 + ((i * 37) % 46)}px`, '--w': `${(i * 53) % 180}ms` } as React.CSSProperties} />)}
     </div>
   );

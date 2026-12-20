@@ -439,33 +439,71 @@ const PROBE = 0.12;
 interface RowGeo { pts: Pt[]; rPx: number; pitchPx: number }
 // unit circles, computed once: the reader samples rings millions of times per frame
 const circle = (n: number, phase = 0) => Array.from({ length: n }, (_, i) => { const a = ((i + phase) / n) * Math.PI * 2; return [Math.cos(a), Math.sin(a)] as Pt; });
-const RINGS: Record<number, Pt[]> = { 10: circle(10), 12: circle(12) };
-function ringMean(g: Gray, c: Pt, r: number, n = 12) {
-  const u = RINGS[n] || (RINGS[n] = circle(n)); let s = 0, k = 0;
-  for (let i = 0; i < u.length; i++) {
-    const v = sample(g, c[0] + u[i][0] * r, c[1] + u[i][1] * r);
-    if (!Number.isNaN(v)) { s += v; k++; }
+const DIAG4 = [45, 135, 225, 315].map(a => [Math.cos(a * Math.PI / 180), Math.sin(a * Math.PI / 180)] as Pt);
+/** Where edgeScore looks round a bubble of radius r, as x, y offsets one after another: rings just inside the printed
+    circle, on it and just outside it (0.86 r, r, 1.12 r), four points on the diagonals at 1.5 r, and a whole ring there
+    for when the diagonals run off the picture. Made once for a radius: a row's search asks for the same one thousands of
+    times. */
+interface Rings { a: Float64Array; b: Float64Array; c: Float64Array; diag: Float64Array; out: Float64Array }
+const ringsOf = (() => {
+  const C10 = circle(10), C12 = circle(12);
+  const offs = (u: Pt[], r: number) => { const o = new Float64Array(u.length * 2); u.forEach((p, i) => { o[2 * i] = p[0] * r; o[2 * i + 1] = p[1] * r; }); return o; };
+  let at = NaN, last: Rings | null = null;
+  return (r: number): Rings => {
+    if (r !== at || !last) { at = r; last = { a: offs(C10, r * 0.86), b: offs(C12, r), c: offs(C12, r * 1.12), diag: offs(DIAG4, r * 1.5), out: offs(C12, r * 1.5) }; }
+    return last;
+  };
+})();
+/** The mean of the picture on the points o round (cx, cy), each read between pixels the way sample() reads it (the same
+    sums in the same order, so the same numbers to the last bit); NaN when every point lies off the picture. */
+function ringAt(g: Gray, cx: number, cy: number, o: Float64Array) {
+  const d = g.d, w = g.w, xm = g.w - 1, ym = g.h - 1; let s = 0, k = 0;
+  for (let i = 0; i < o.length; i += 2) {
+    const x = cx + o[i], y = cy + o[i + 1];
+    if (x < 0 || y < 0 || x > xm || y > ym) continue;
+    const x0 = Math.floor(x), y0 = Math.floor(y), x1 = Math.min(x0 + 1, xm), y1 = Math.min(y0 + 1, ym);
+    const fx = x - x0, fy = y - y0;
+    const v = (d[y0 * w + x0] * (1 - fx) + d[y0 * w + x1] * fx) * (1 - fy) + (d[y1 * w + x0] * (1 - fx) + d[y1 * w + x1] * fx) * fy;
+    if (v === v) { s += v; k++; }
   }
   return k ? s / k : NaN;
 }
-const DIAG4 = [45, 135, 225, 315].map(a => [Math.cos(a * Math.PI / 180), Math.sin(a * Math.PI / 180)] as Pt);
-function diagOuter(g: Gray, c: Pt, r: number) {
-  const q: number[] = [];
-  for (let i = 0; i < 4; i++) {
-    const v = sample(g, c[0] + DIAG4[i][0] * r, c[1] + DIAG4[i][1] * r);
-    if (!Number.isNaN(v)) q.push(v);
+/** The paper round a circle: the brightest three of the four diagonal points (a neighbour's pencil or an X's leg in one
+    quarter is left out), or the whole ring when fewer than three lie on the picture. */
+function diagAt(g: Gray, cx: number, cy: number, t: Rings) {
+  const d = g.d, w = g.w, xm = g.w - 1, ym = g.h - 1, o = t.diag; let q0 = 0, q1 = 0, q2 = 0, q3 = 0, k = 0;
+  for (let i = 0; i < 8; i += 2) {
+    const x = cx + o[i], y = cy + o[i + 1];
+    if (x < 0 || y < 0 || x > xm || y > ym) continue;
+    const x0 = Math.floor(x), y0 = Math.floor(y), x1 = Math.min(x0 + 1, xm), y1 = Math.min(y0 + 1, ym);
+    const fx = x - x0, fy = y - y0;
+    const v = (d[y0 * w + x0] * (1 - fx) + d[y0 * w + x1] * fx) * (1 - fy) + (d[y1 * w + x0] * (1 - fx) + d[y1 * w + x1] * fx) * fy;
+    if (v !== v) continue;
+    if (k === 0) q0 = v; else if (k === 1) q1 = v; else if (k === 2) q2 = v; else q3 = v;
+    k++;
   }
-  if (q.length < 3) return ringMean(g, c, r, 12);
-  q.sort((a, b) => a - b);
-  // top-3 mean: ignores 1 quadrant if an adjacent filled bubble or X-mark leg intrudes
-  return q.length === 4 ? (q[1] + q[2] + q[3]) / 3 : (q[0] + q[1] + q[2]) / 3;
+  if (k < 3) return ringAt(g, cx, cy, t.out);
+  // put in order, then added up low to high, as a sort would have left them
+  let m: number;
+  if (k === 3) {
+    if (q0 > q1) { m = q0; q0 = q1; q1 = m; }
+    if (q1 > q2) { m = q1; q1 = q2; q2 = m; }
+    if (q0 > q1) { m = q0; q0 = q1; q1 = m; }
+    return (q0 + q1 + q2) / 3;
+  }
+  if (q0 > q1) { m = q0; q0 = q1; q1 = m; }
+  if (q2 > q3) { m = q2; q2 = q3; q3 = m; }
+  if (q0 > q2) { m = q0; q0 = q2; q2 = m; }
+  if (q1 > q3) { m = q1; q1 = q3; q3 = m; }
+  if (q1 > q2) { m = q1; q1 = q2; q2 = m; }
+  return (q1 + q2 + q3) / 3;
 }
 function edgeScore(g: Gray, pts: Pt[], r: number, dx: number, dy: number) {
-  let s = 0;
-  for (const p of pts) {
-    const c: Pt = [p[0] + dx, p[1] + dy];
-    const inner = Math.min(ringMean(g, c, r * 0.86, 10), ringMean(g, c, r, 12), ringMean(g, c, r * 1.12, 12));
-    const outer = diagOuter(g, c, r * 1.5);
+  const t = ringsOf(r); let s = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const cx = pts[i][0] + dx, cy = pts[i][1] + dy;
+    const inner = Math.min(ringAt(g, cx, cy, t.a), ringAt(g, cx, cy, t.b), ringAt(g, cx, cy, t.c));
+    const outer = diagAt(g, cx, cy, t);
     if (Number.isNaN(inner) || Number.isNaN(outer)) return NaN;
     s += (outer - inner) / Math.max(24, outer);
   }
@@ -693,7 +731,10 @@ function readWith(input: Gray, found: Found[], resolved: Fit, opt: ScanOpt, empt
   // The look a row beyond is taken only where no marker is printed near it (a marker's straight black edges pass for a
   // circle's), and against how plainly the column's own rows showed their circles.
   const offCols = new Set<number>(), probes: number[] = [];
-  const nearMark = (x: number, y: number, r: number) => L.markers.some(m => x > m.x - r && x < m.x + m.s + r && y > m.y - r && y < m.y + m.s + r);
+  // a marker that was not seen is covered (a corner out of the picture, a finger, a deep shadow): nothing near it is
+  // looked at, two rows round
+  const seenIds = new Set(all.map(m => m.id));
+  const nearMark = (x: number, y: number, r: number) => L.markers.some(m => { const R = seenIds.has(m.id) ? r : r + 2 * L.pitch; return x > m.x - R && x < m.x + m.s + R && y > m.y - R && y < m.y + m.s + R; });
   cols.forEach((list, col) => {
     if (col < 0 || !list.length) return;
     const own = median(list.map(row => rowLock.get(row.key)?.s ?? NaN).filter(v => !Number.isNaN(v)));
@@ -702,6 +743,11 @@ function readWith(input: Gray, found: Found[], resolved: Fit, opt: ScanOpt, empt
       const ghost = row.bubbles.map(b => ({ ...b, y: b.y + dir * row.pitch })).filter(b => !nearMark(b.x, b.y, b.r * 1.8 + 1));
       if (ghost.length < 3) continue;
       const geo = geoOf(h, { ...row, bubbles: ghost }); if (!geo || geo.rPx < 1.2) continue;
+      // only where there is paper: the edge of a corner out of the picture, or of the desk, passes for a circle's too
+      const own0 = geoOf(h, row); if (!own0) continue;
+      const between = (pts: Pt[]) => pts.slice(1).map((p, i) => sample(g, (p[0] + pts[i][0]) / 2 + tr.dx, (p[1] + pts[i][1]) / 2 + tr.dy));
+      const paperHere = Math.min(...between(geo.pts)), paperRow = median(between(own0.pts));
+      if (!(paperHere > paperRow * 0.8)) continue;
       const r = lockRow(g, geo, geo.pitchPx * 0.2, tr.dx, tr.dy); probes.push(+(r.s / own).toFixed(2));
       if (r.s > Math.max(PROBE, own * 0.6)) offCols.add(col);
     }

@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { BarList, MeterList } from '@/components/landing/BarCharts';
+import { BarList, DotList } from '@/components/landing/BarCharts';
 import { LineChart } from '@/components/landing/LineChart';
 import { SitePage } from '@/components/landing/Site';
 import { SketchRule } from '@/components/landing/sketch-ui';
@@ -23,6 +23,7 @@ export default function Benchmark() {
   const right = (k: 'gradescope' | 'easecan') => G[k].right.map(r => pct(r, G.answers));
   const [me, gs] = [right('easecan')[2], right('gradescope')[2]];
   const far = DISTANCE.cm.length - 1;
+  const wrongNear = DISTANCE.wrong.slice(0, far).reduce((a, b) => a + b, 0), readNear = DISTANCE.answers.slice(0, far).reduce((a, b) => a + b, 0);
   return (
     <SitePage intro="compareIntro">
       <div className="acc wrap">
@@ -54,10 +55,10 @@ export default function Benchmark() {
         <div className="acc-rule"><SketchRule seed={241} /></div>
         <section className="fig acc-part" aria-labelledby="a3">
           <h2 id="a3">Finding the paper</h2>
-          <p className="acc-what">{FIND.sheets} half sheets for each condition, on top of the usual slant, shadow and blur.</p>
-          <MeterList label={`Sheets found, of ${FIND.sheets}`} color={EASECAN}
-            rows={FIND.rows.map(r => ({ name: r.name, value: r.found, of: FIND.sheets, sub: `${r.right}% of answers read right`,
-              note: `${r.what} Answers read right on the sheets found: ${r.right}%.` }))} />
+          <p className="acc-what">{FIND.sheets} half sheets for each condition, on top of the usual slant, shadow and blur. {FIND.rows.every(r => r.found === FIND.sheets) ? 'Every sheet was found in every condition, and ' : ''}{FIND.rows.every(r => !r.wrong) ? 'no answer was read wrong without a flag.' : 'some answers were read wrong without a flag.'}</p>
+          <DotList label="Answers read right with nothing to check, %" color={EASECAN} min={99} ticks={[99, 99.5, 100]}
+            rows={FIND.rows.map(r => ({ name: r.name, value: r.right, text: `${r.right}%`,
+              note: `${r.what} Sheets found: ${r.found} of ${FIND.sheets}. ${r.wrong ? `${n(r.wrong)} answers were read wrong without a flag; the` : 'None were read wrong without a flag; the'} rest were flagged for a look.` }))} />
         </section>
 
         <div className="acc-rule"><SketchRule seed={242} /></div>
@@ -73,11 +74,11 @@ export default function Benchmark() {
         <div className="acc-rule"><SketchRule seed={243} /></div>
         <section className="fig acc-part" aria-labelledby="a5">
           <h2 id="a5">From {DISTANCE.cm[0]} to {DISTANCE.cm[far - 1]} cm</h2>
-          <p className="acc-what">Quarter sheets, {DISTANCE.sheets} at each distance, on a typical phone camera. Farther off, more marks are flagged for a look; none are read wrong.</p>
+          <p className="acc-what">Quarter sheets, {DISTANCE.sheets} at each distance, on a typical phone camera. Farther off, more marks are flagged for a look.</p>
           <LineChart seed={244} label="Answers read right, with nothing left to check, %" xs={DISTANCE.cm.map(c => `${c} cm`)} min={90} max={100} step={5} unit="%" low="Too far"
             series={[{ name: 'Easecan', color: EASECAN, values: DISTANCE.right.map((r, i) => pct(r, DISTANCE.answers[i])) }]}
             notes={DISTANCE.cm.map((_, i) => (i === far ? `Found ${DISTANCE.found[far]} of ${DISTANCE.sheets} sheets` : undefined))} />
-          <p className="acc-src">Past {DISTANCE.cm[far - 1]} cm the sheet is too small in the picture to read, so the camera asks you to move closer. No answer was read wrong without a flag at any distance.</p>
+          <p className="acc-src">Past {DISTANCE.cm[far - 1]} cm the sheet is too small in the picture to read, so the camera asks you to move closer. {wrongNear ? `${n(wrongNear)} of ${n(readNear)} answers up to ${DISTANCE.cm[far - 1]} cm were read wrong without a flag.` : 'No answer was read wrong without a flag at any distance.'}</p>
         </section>
       </div>
     </SitePage>

@@ -5,7 +5,7 @@
    between two papers, a second of desk while the teacher swaps them. Timed per paper, from the moment it is in the
    picture: to the buzz (read and saved) and to the score in the island. The teacher's own part (laying the paper down,
    tapping Next) is not in it.
-   Run: npx tsx tests/pace.ts [--rate 4] [--n 12] [--items 30] [--choices 5] [--chrome <path to chrome.exe>] */
+   Run: npx tsx tests/pace.ts [--rate 4] [--n 12] [--items 30] [--choices 5] [--ppm 5.5,7.2] [--chrome <path to chrome.exe>] */
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
@@ -19,6 +19,9 @@ import { between, camera, draw, pick, reseed, rnd, type Mark, type Row, type Sho
 
 const arg = (k: string, d: string) => (process.argv.includes(k) ? process.argv[process.argv.indexOf(k) + 1] : d);
 const RATE = +arg('--rate', '4'), N = +arg('--n', '12'), ITEMS = +arg('--items', '30'), CHOICES = +arg('--choices', '5');
+// how close the sheet is held, in camera pixels per millimetre on the paper (5.5 to 7.2: close; 3.2 to 4.4: an arm's
+// length, the way a teacher usually holds the phone over a 1080p preview)
+const [PPM0, PPM1] = arg('--ppm', '5.5,7.2').split(',').map(Number);
 const APP = arg('--app', 'http://localhost:3123'), DBG = 9339, IMG = 3191;
 const CHROME = arg('--chrome', ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome'].find(p => existsSync(p)) || 'chrome');
 const W = 1080, H = 1920; // a phone's back camera in portrait, 1080p
@@ -46,7 +49,7 @@ function student(): Map<number, Row> {
 
 /** a few frames of one paper on the desk, the phone held over it: the sheet at a slant, a little curled, maybe in a shadow */
 async function photos(dir: string, p: number, frames: number): Promise<string[]> {
-  const rows = student(); const ppm = between(5.5, 7.2), turn = between(-8, 8) * (Math.PI / 180), tilt = between(0, 0.06);
+  const rows = student(); const ppm = between(PPM0, PPM1), turn = between(-8, 8) * (Math.PI / 180), tilt = between(0, 0.06);
   const corners: Pt[] = [[0, 0], [L.w, 0], [L.w, L.h], [0, L.h]]; const c = Math.cos(turn), s = Math.sin(turn);
   const placed = corners.map(([x, y]): Pt => { const jx = (x - L.w / 2) * (1 + between(-tilt, tilt)), jy = (y - L.h / 2) * (1 + between(-tilt, tilt)); return [(jx * c - jy * s) * ppm, (jx * s + jy * c) * ppm]; });
   const ox = W / 2 + between(-40, 40), oy = H / 2 + between(-80, 80); const dst = placed.map(([x, y]): Pt => [x + ox, y + oy]);

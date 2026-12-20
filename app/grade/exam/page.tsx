@@ -83,9 +83,10 @@ function ExamPage() {
     if (asking) toast(`${asking} wants to link`, { body: 'It typed this laptop’s code.', action: { label: 'Allow', run: () => allowRef.current() } });
   }, [asking]);
   const keyed = e ? e.exam.questions.filter(q => q.kind !== 'open' && e.key[q.n]?.length).length : 0;
-  // open on the key while unfinished, then on the answer sheet until papers have been scanned; decided once
+  // open on the key, to check it (a key read from a file included), until papers are scanned and every item is keyed;
+  // then on Scan. Decided once
   useEffect(() => {
-    if (ready && papersReady && e && !tab) setTab(keyed < e.exam.gradable ? 'key' : papers.length > 0 ? 'scan' : 'sheet');
+    if (ready && papersReady && e && !tab) setTab(keyed === e.exam.gradable && papers.length > 0 ? 'scan' : 'key');
   }, [ready, papersReady, e, tab, keyed, papers.length]);
   const cur: Tab = tab || 'key';
   const paper = useMemo(() => papers.find(p => p.id === viewing) || null, [papers, viewing]);

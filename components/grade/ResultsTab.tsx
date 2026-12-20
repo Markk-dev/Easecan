@@ -8,6 +8,8 @@ import Panel from './Panel';
 import { examStats, GradeExam, Paper, passPctOf, sheetKey, sheetQuestions } from '@/lib/omr/store';
 
 type Sort = 'name' | 'high' | 'low';
+/** papers a page of the results list */
+const PAGE = 20;
 type Show = 'all' | 'passed' | 'failed';
 type Row = ReturnType<typeof examStats>['scored'][number];
 
@@ -45,12 +47,18 @@ export default function ResultsTab({ e, set, papers, open }: { e: GradeExam; set
   const [sort, setSort] = useState<Sort>('name');
   const [show, setShow] = useState<Show>('all');
   const [allItems, setAllItems] = useState(false);
+  const [page, setPage] = useState(0);
   const st = useMemo(() => examStats(e, papers), [e, papers]);
   const pct = passPctOf(e);
   const setPct = (v: number) => set(x => ({ ...x, passPct: Math.max(5, Math.min(100, Math.round(v))), updated: Date.now() }));
   const byName = (a: { p: Paper }, b: { p: Paper }) => (a.p.name || '~').localeCompare(b.p.name || '~');
   const rows = useMemo(() => [...st.scored].sort((a, b) => sort === 'high' ? b.score - a.score || byName(a, b) : sort === 'low' ? a.score - b.score || byName(a, b) : byName(a, b)), [st.scored, sort]);
   const shown = show === 'all' || !st.total ? rows : rows.filter(r => r.verdict === (show === 'passed' ? 'pass' : 'fail'));
+  // a page of PAGE papers at a time; a filter or a sort starts again from the first, and a page past the end (papers
+  // removed) falls back to the last
+  const pages = Math.max(1, Math.ceil(shown.length / PAGE)), at = Math.min(page, pages - 1);
+  const onPage = shown.slice(at * PAGE, (at + 1) * PAGE);
+  const turn = (i: number) => { setPage(i); document.querySelector('.r-list')?.scrollIntoView({ block: 'nearest' }); };
   const missed = st.items.filter(it => it.k.length && it.seen && it.pct < 0.5).sort((a, b) => a.pct - b.pct);
 
   const csv = () => {
@@ -100,14 +108,14 @@ export default function ResultsTab({ e, set, papers, open }: { e: GradeExam; set
             <h3>Papers</h3>
             {st.total > 0 && (
               <div className="seg" role="group" aria-label="Show">
-                <button aria-pressed={show === 'all'} onClick={() => setShow('all')}>All <span className="r-n">{rows.length}</span></button>
-                <button aria-pressed={show === 'passed'} onClick={() => setShow('passed')}>Passed <span className="r-n">{st.passed}</span></button>
-                <button aria-pressed={show === 'failed'} onClick={() => setShow('failed')}>Failed <span className="r-n">{st.failed}</span></button>
+                <button aria-pressed={show === 'all'} onClick={() => { setShow('all'); setPage(0); }}>All <span className="r-n">{rows.length}</span></button>
+                <button aria-pressed={show === 'passed'} onClick={() => { setShow('passed'); setPage(0); }}>Passed <span className="r-n">{st.passed}</span></button>
+                <button aria-pressed={show === 'failed'} onClick={() => { setShow('failed'); setPage(0); }}>Failed <span className="r-n">{st.failed}</span></button>
               </div>
             )}
             <div className="r-bar-end">
               <label className="r-sort">
-                <select aria-label="Order" value={sort} onChange={ev => setSort(ev.target.value as Sort)}>
+                <select aria-label="Order" value={sort} onChange={ev => { setSort(ev.target.value as Sort); setPage(0); }}>
                   <option value="name">A to Z</option>
                   {st.total > 0 && <option value="high">Highest first</option>}
                   {st.total > 0 && <option value="low">Lowest first</option>}
@@ -119,7 +127,7 @@ export default function ResultsTab({ e, set, papers, open }: { e: GradeExam; set
           </div>
           <div className="r-list" role="list">
             {!shown.length && <p className="r-none">{show === 'passed' ? 'Nobody passed yet.' : 'Nobody failed.'}</p>}
-            {shown.map(r => {
+            {onPage.map(r => {
               const pass = r.verdict === 'pass';
               return (
                 <button key={r.p.id} className="r-row" role="listitem" onClick={() => open(r.p.id)}>
@@ -136,6 +144,19 @@ export default function ResultsTab({ e, set, papers, open }: { e: GradeExam; set
               );
             })}
           </div>
+          {pages > 1 && (
+            <nav className="r-pages" aria-label="Pages of papers">
+              <span className="r-range">{at * PAGE + 1}–{Math.min(shown.length, (at + 1) * PAGE)} of {shown.length}</span>
+              <span className="r-pg">
+                <button className="r-pgb" disabled={at === 0} onClick={() => turn(at - 1)} aria-label="Previous page"><Ico n="chevron" s={16} className="r-prev" /></button>
+                {Array.from({ length: pages }, (_, i) => i).filter(i => pages <= 7 || i === 0 || i === pages - 1 || Math.abs(i - at) <= 1).map((i, j, list) => (
+                  <span key={i} className="r-pgw">{j > 0 && i - list[j - 1] > 1 && <span className="r-gap" aria-hidden>…</span>}
+                    <button className="r-pgb" aria-current={i === at ? 'page' : undefined} onClick={() => turn(i)}>{i + 1}</button></span>
+                ))}
+                <button className="r-pgb" disabled={at === pages - 1} onClick={() => turn(at + 1)} aria-label="Next page"><Ico n="chevron" s={16} /></button>
+              </span>
+            </nav>
+          )}
         </section>
 
         {st.total > 0 && (

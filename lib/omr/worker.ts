@@ -19,7 +19,7 @@ function pixels(m: Msg): Uint8ClampedArray {
   }
   c2!.drawImage(m.bitmap, 0, 0, m.w, m.h); m.bitmap.close();
   const px = c2!.getImageData(0, 0, m.w, m.h).data;
-  if (m.kind === 'scan') { canvas.width = canvas.height = 1; canvas = null; } // a 4K canvas is not kept
+  if (m.kind === 'scan' && m.w * m.h > 2.2e6) { canvas.width = canvas.height = 1; canvas = null; } // a 4K canvas is not kept; a 1080p one is, for the next frame
   return px;
 }
 

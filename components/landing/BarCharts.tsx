@@ -1,5 +1,5 @@
 'use client';
-/* The Benchmark page's two bar charts. MeterList: one ratio a row (found 98 of 100), each bar against its own whole.
+/* The Benchmark page's row charts. DotList: one percentage a row as a dot on a shared, zoomed scale.
    BarList: one figure a row on one scale, Easecan's bar in its colour and the others in grey for context; a figure far
    past the rest (cap) runs off the end of the scale with a torn edge instead of squashing the others to slivers. Every
    figure is printed beside its bar; pointing at a row, tapping it or focusing it shows where the figure comes from. The
@@ -28,21 +28,24 @@ function useRow() {
   return { at, row };
 }
 
-/** sub: a second figure shown under the name, always (what the meter alone leaves out); note: more, on hover and focus */
-export type Meter = { name: string; value: number; of: number; note: string; sub?: string };
-/** a ratio a row, each against its own whole */
-export function MeterList({ label, rows, color }: { label: string; rows: Meter[]; color: string }) {
+export type Dot = { name: string; value: number; text: string; note: string };
+/** one percentage a row as a dot on a shared scale from min to max, for figures that sit close together near the top
+    (a bar from zero would make them all look full). A figure under min sits at the left edge with an arrow. Gridlines
+    at each tick run down every row; the scale is printed once above. */
+export function DotList({ label, rows, color, min, max = 100, ticks }: { label: string; rows: Dot[]; color: string; min: number; max?: number; ticks: number[] }) {
   const box = useShown<HTMLDivElement>(); const { at, row } = useRow(); const id = useId();
+  const x = (v: number) => `${(100 * (Math.max(min, Math.min(max, v)) - min)) / (max - min)}%`;
+  const grid = <span className="dt-grid" aria-hidden>{ticks.map(t => <i key={t} style={{ left: x(t) }} />)}</span>;
   return (
-    <div className="bc" ref={box}>
+    <div className="bc dt" ref={box}>
       <p className="ch-label" id={id}>{label}</p>
-      <ul className="mt-list" aria-labelledby={id}>
+      <div className="dt-axis" aria-hidden><span className="dt-scale">{ticks.map(t => <em key={t} style={{ left: x(t) }}>{t}%</em>)}</span></div>
+      <ul className="dt-list" aria-labelledby={id}>
         {rows.map((r, i) => (
-          <li key={r.name} className="mt-row" {...row(i)}>
-            <span className="mt-name">{r.name}</span>
-            {r.sub && <span className="mt-sub">{r.sub}</span>}
-            <span className="mt-fig"><b>{r.value}</b> of {r.of}</span>
-            <span className="mt-track" aria-hidden><i style={{ width: `${(100 * r.value) / r.of}%`, background: color }} /></span>
+          <li key={r.name} className="dt-row" {...row(i)}>
+            <span className="dt-name">{r.name}</span>
+            <span className="dt-track">{grid}<i className="dt-dot" data-under={r.value < min || undefined} style={{ left: x(r.value), background: color }} aria-hidden /></span>
+            <b className="dt-fig">{r.text}</b>
             {at === i && <span className="bc-tip" role="status">{r.note}</span>}
           </li>
         ))}
