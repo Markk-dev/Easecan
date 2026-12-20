@@ -57,7 +57,7 @@ export default function Benchmark() {
           <p className="acc-what">{FIND.sheets} half sheets for each condition, on top of the usual slant, shadow and blur.</p>
           <MeterList label={`Sheets found, of ${FIND.sheets}`} color={EASECAN}
             rows={FIND.rows.map(r => ({ name: r.name, value: r.found, of: FIND.sheets, sub: `${r.right}% of answers read right`,
-              note: `${r.what} Of the answers on the sheets found, ${r.right}% were read right with nothing to check, and ${r.wrong ? `${n(r.wrong)} were read wrong without a flag` : 'none were read wrong without a flag'}.` }))} />
+              note: `${r.what} Answers read right on the sheets found: ${r.right}%.` }))} />
         </section>
 
         <div className="acc-rule"><SketchRule seed={242} /></div>
