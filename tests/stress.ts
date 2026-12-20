@@ -3,12 +3,12 @@
    a cross or a line instead of a fill, left blank), then photographed the way a phone does (tilted and turned, near
    or far, the paper curled, a shadow across it, soft focus, noise, JPEG, now and then a corner cut off). Every row's
    reading is compared with what is on the paper. Seeded, so every run draws the same sheets.
-   With --frames 3 every sheet is seen the way the live camera sees it: up to three frames, each with the hand moved a
-   little and a glint of light sliding over the pencil, read one by one and judged together (mergeReads), next to what
-   the first frame alone would have said.
+   With --frames 4 every sheet is seen the way the live camera sees it: frames with the hand moved a little and a glint
+   of light sliding over the pencil, read one by one and judged together until settle (lib/omr/scan.ts) is done, at
+   most --frames, next to what the first frame alone would have said.
    Run: npx tsx tests/stress.ts [--n 300] [--ppm 3.4,6.5] [--frames 3] [-v]. The figures in the landing page's FAQ come from this run. */
 import sharp from 'sharp';
-import { doubts, mergeReads, scanSheet, type ScanResult } from '../lib/omr/scan';
+import { scanSheet, settle, type ScanResult } from '../lib/omr/scan';
 import { sheetLayout, type PaperId, type SheetLayout } from '../lib/omr/sheet';
 import { homography, type Pt } from '../lib/omr/geom';
 import { between, camera, draw, pick, rnd, type Mark, type Row, type Shot } from './photo';
@@ -84,9 +84,9 @@ const PAPERS: { paper: PaperId; max: number }[] = [{ paper: 'q-folio', max: 60 }
         const im = await camera(draw(L, rows, { ...shot, Hm: homography(corners, dst2)!, glint: gl }), between(0, 1.6), between(0, 9), Math.round(between(45, 92)));
         const one = scanSheet(im, L); if (one.ok) reads.push(one);
         if (!f) count1(one, rows);
-        if (reads.length && (doubts(mergeReads(reads, L)) === 0)) break;
+        if (reads.length && settle(reads, L).done) break;
       }
-      took += reads.length; if (reads.length) count3(mergeReads(reads, L), rows); tot.sheets++; tot.found += reads.length ? 1 : 0; continue;
+      took += reads.length; if (reads.length) count3(settle(reads, L).result, rows); tot.sheets++; tot.found += reads.length ? 1 : 0; continue;
     }
     const img = await camera(draw(L, rows, shot), between(0, 1.3), between(0, 9), Math.round(between(45, 92)));
     const dbg: Record<string, unknown>[] = []; const r = scanSheet(img, L, probe ? { debug: dbg } : {});

@@ -2,7 +2,7 @@
 /* The sheet reader, off the page: in workers when the browser allows them, otherwise the same code on the page.
    track() looks at a small, cut-down camera frame for where the sheet is, many times a second. scan() reads one whole
    sheet at full size when it is steady, in a worker of its own, so the outline does not stop while a frame is read (a
-   phone with only two cores shares one). A frame is an ImageBitmap where the browser can cut and shrink the
+   phone with only two cores shares one; one with six or more has two, and reads two frames at once). A frame is an ImageBitmap where the browser can cut and shrink the
    camera's picture on the GPU (its pixels are then read in the worker, never on the page), else ImageData. */
 import type { ScanResult, Track } from '@/lib/omr/scan';
 import type { SheetLayout } from '@/lib/omr/sheet';
@@ -11,13 +11,15 @@ export type Frame = { bitmap: ImageBitmap; w: number; h: number } | { img: Image
 export type Reader = {
   track: (f: Frame, layout: SheetLayout, pass: number) => Promise<Track>;
   scan: (f: Frame | ImageData, layout: SheetLayout) => Promise<ScanResult>;
+  /** how many frames can be read at the same time */
+  desks: number;
   close: () => void;
 };
 
 /** one worker and its questions still unanswered */
 function makeDesk() {
     const w = new Worker(new URL('../../lib/omr/worker.ts', import.meta.url));
-    let seq = 0; let sent: SheetLayout | null = null;
+    let seq = 0; let sent: SheetLayout | null = null; let busy = 0;
     const wait = new Map<number, (r: unknown) => void>(); const fail = new Map<number, (e: Error) => void>();
     w.onmessage = (ev) => {
       const m = ev.data;
@@ -27,22 +29,25 @@ function makeDesk() {
       wait.delete(m.seq); fail.delete(m.seq);
     };
     const post = <T,>(kind: 'track' | 'scan', f: Frame, layout: SheetLayout, extra: Record<string, unknown> = {}) => new Promise<T>((res, rej) => {
-      const s = ++seq; wait.set(s, res as (r: unknown) => void); fail.set(s, rej);
+      const s = ++seq; busy++; wait.set(s, r => { busy--; res(r as T); }); fail.set(s, e => { busy--; rej(e); });
       // the sheet's layout goes once; a scan always carries it
       const L = kind === 'scan' || layout !== sent ? layout : undefined; if (L) sent = layout;
       if ('bitmap' in f) w.postMessage({ kind, bitmap: f.bitmap, w: f.w, h: f.h, layout: L, seq: s, ...extra }, [f.bitmap]);
       else w.postMessage({ kind, frame: f.img.data.buffer, w: f.img.width, h: f.img.height, layout: L, seq: s, ...extra }, [f.img.data.buffer as ArrayBuffer]);
     });
-    return { post, close: () => w.terminate() };
+    return { post, close: () => w.terminate(), busy: () => busy };
 }
 
 export function makeReader(): Reader {
   try {
-    const eye = makeDesk(); const desk = (navigator.hardwareConcurrency || 4) > 2 ? makeDesk() : eye;
+    // a phone with six cores or more reads two frames of a sheet at once (a sheet is never taken on one frame)
+    const cores = navigator.hardwareConcurrency || 4; const eye = makeDesk();
+    const desks = cores > 2 ? (cores >= 6 ? [makeDesk(), makeDesk()] : [makeDesk()]) : [eye];
     return {
       track: (f, layout, pass) => eye.post<Track>('track', f, layout, { pass }),
-      scan: (f, layout) => desk.post<ScanResult>('scan', f instanceof ImageData ? { img: f } : f, layout),
-      close: () => { eye.close(); if (desk !== eye) desk.close(); },
+      scan: (f, layout) => desks.reduce((a, b) => (b.busy() < a.busy() ? b : a)).post<ScanResult>('scan', f instanceof ImageData ? { img: f } : f, layout),
+      desks: desks.length,
+      close: () => { eye.close(); desks.forEach(d => { if (d !== eye) d.close(); }); },
     };
   } catch {
     const gray = async (f: Frame) => {
@@ -55,6 +60,7 @@ export function makeReader(): Reader {
     return {
       track: async (f, layout, pass) => { const S = await import('@/lib/omr/scan'); return S.trackSheet(await gray(f), layout, pass); },
       scan: async (f, layout) => { const S = await import('@/lib/omr/scan'); return S.scanSheet(await gray(f instanceof ImageData ? { img: f } : f), layout); },
+      desks: 1,
       close: () => {},
     };
   }

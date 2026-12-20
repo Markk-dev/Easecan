@@ -27,11 +27,11 @@ function ScoreStrip({ rows, total, mark, avg, open }: { rows: Row[]; total: numb
         <div className="st-ref st-pass" data-flip={mark > total * 0.72} style={{ left: x(mark) }}><span>Pass {mark}</span></div>
         <div className="st-ref st-avg" data-flip={avg > total * 0.72} style={{ left: x(avg) }}><span>Average {avg.toFixed(1)}</span></div>
         {dots.map(({ r, level }) => {
-          const pass = r.score >= mark;
+          const said = r.verdict === 'check' ? 'to check' : r.verdict === 'pass' ? 'passed' : 'failed';
           return (
-            <button key={r.p.id} className="st-dot" data-pass={pass} style={{ left: x(r.score), bottom: `${level * 14}px` }} onClick={() => open(r.p.id)}
-              aria-label={`${r.p.name || 'No name'}: ${r.score} of ${total}, ${pass ? 'passed' : 'failed'}`}>
-              <span className="st-tip" role="presentation"><b>{r.p.name || 'No name'}</b>{r.score} of {total} · {pass ? 'passed' : 'failed'}</span>
+            <button key={r.p.id} className="st-dot" data-pass={r.verdict === 'check' ? 'check' : r.verdict === 'pass'} style={{ left: x(r.score), bottom: `${level * 14}px` }} onClick={() => open(r.p.id)}
+              aria-label={`${r.p.name || 'No name'}: ${r.score} of ${total}, ${said}`}>
+              <span className="st-tip" role="presentation"><b>{r.p.name || 'No name'}</b>{r.score} of {total} · {said}</span>
             </button>
           );
         })}
@@ -50,14 +50,13 @@ export default function ResultsTab({ e, set, papers, open }: { e: GradeExam; set
   const setPct = (v: number) => set(x => ({ ...x, passPct: Math.max(5, Math.min(100, Math.round(v))), updated: Date.now() }));
   const byName = (a: { p: Paper }, b: { p: Paper }) => (a.p.name || '~').localeCompare(b.p.name || '~');
   const rows = useMemo(() => [...st.scored].sort((a, b) => sort === 'high' ? b.score - a.score || byName(a, b) : sort === 'low' ? a.score - b.score || byName(a, b) : byName(a, b)), [st.scored, sort]);
-  const passes = (r: { score: number; total: number }) => r.total > 0 && r.score >= st.mark;
-  const shown = show === 'all' || !st.total ? rows : rows.filter(r => (show === 'passed') === passes(r));
+  const shown = show === 'all' || !st.total ? rows : rows.filter(r => r.verdict === (show === 'passed' ? 'pass' : 'fail'));
   const missed = st.items.filter(it => it.k.length && it.seen && it.pct < 0.5).sort((a, b) => a.pct - b.pct);
 
   const csv = () => {
     const key = sheetKey(e); const qs = sheetQuestions(e);
     const head = ['Name', 'Score', 'Out of', 'Percent', 'Result', ...qs.map((_, i) => `Q${i + 1}`)];
-    const lines = rows.map(r => [r.p.name, r.score, r.total, r.total ? (100 * r.score / r.total).toFixed(1) : '', r.total ? (r.score >= st.mark ? 'Passed' : 'Failed') : '', ...r.p.answers.map(a => (r.p.overrides[a.q] ?? a.marked).join('/'))]);
+    const lines = rows.map(r => [r.p.name, r.score, r.total, r.total ? (100 * r.score / r.total).toFixed(1) : '', r.total ? (r.verdict === 'pass' ? 'Passed' : r.verdict === 'fail' ? 'Failed' : 'Check') : '', ...r.p.answers.map(a => (r.p.overrides[a.q] ?? a.marked).join('/'))]);
     const body = [head, ['Key', '', '', '', `Pass mark ${st.mark} (${pct}%)`, ...qs.map((_, i) => (key[i + 1] || []).join('/'))], ...lines].map(l => l.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + body], { type: 'text/csv' })); a.download = `${e.title.replace(/[^\w\- ]+/g, '').trim() || 'results'}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
@@ -73,7 +72,7 @@ export default function ResultsTab({ e, set, papers, open }: { e: GradeExam; set
     <div className="g-panel r-wrap">
       <dl className="r-stats">
         <div><dt>Papers</dt><dd>{papers.length}</dd></div>
-        <div><dt>Passed</dt><dd>{st.total ? st.passed : '–'}{st.total > 0 && <small> of {papers.length}</small>}</dd>{st.total > 0 && <span className="r-sub">{st.failed} failed</span>}</div>
+        <div><dt>Passed</dt><dd>{st.total ? st.passed : '–'}{st.total > 0 && <small> of {papers.length}</small>}</dd>{st.total > 0 && <span className="r-sub">{st.failed} failed{st.open ? ` · ${st.open} to check` : ''}</span>}</div>
         <div><dt>Highest</dt><dd>{st.total ? st.highest : '–'}{st.total > 0 && <small> of {st.total}</small>}</dd>{st.total > 0 && <span className="r-sub">Lowest {st.lowest}</span>}</div>
         <div><dt>Average</dt><dd>{st.total ? st.avg.toFixed(1) : '–'}{st.total > 0 && <small> · {avgPct}%</small>}</dd>{st.total > 0 && <span className="r-sub">Pass mark {st.mark}</span>}</div>
       </dl>
@@ -121,13 +120,13 @@ export default function ResultsTab({ e, set, papers, open }: { e: GradeExam; set
           <div className="r-list" role="list">
             {!shown.length && <p className="r-none">{show === 'passed' ? 'Nobody passed yet.' : 'Nobody failed.'}</p>}
             {shown.map(r => {
-              const pass = passes(r);
+              const pass = r.verdict === 'pass';
               return (
                 <button key={r.p.id} className="r-row" role="listitem" onClick={() => open(r.p.id)}>
                   <span className="r-name">{r.p.name || <span className="faint">No name</span>}</span>
                   <span className="r-score"><b>{r.score}</b><span className="faint"> / {r.total}</span></span>
                   {r.total > 0 ? (
-                    <span className="r-meter" data-pass={pass} aria-label={pass ? 'Passed' : 'Failed'}>
+                    <span className="r-meter" data-pass={r.verdict === 'check' ? 'check' : pass} aria-label={r.verdict === 'check' ? 'To check' : pass ? 'Passed' : 'Failed'}>
                       <i style={{ width: `${(100 * r.score) / r.total}%` }} /><s style={{ left: `${(100 * st.mark) / r.total}%` }} />
                     </span>
                   ) : <span />}

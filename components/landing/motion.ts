@@ -392,10 +392,10 @@ export function priceIntro() {
     lines when it comes on screen (LineChart.tsx). */
 export function compareIntro() {
   const h = splitText('#cmp-h', { words: { wrap: 'clip' }, chars: false });
-  const tl = createTimeline({ id: 'Accuracy intro' });
-  tl.add(h.words, { id: 'Accuracy words', y: { from: '135%', to: '0%' }, duration: 800, ease: cubicBezier(.3, 0, .3, 1), delay: stagger(45) }, 0);
-  tl.add('.cmp-head p', { id: 'Accuracy copy', opacity: { from: 0, to: 1 }, y: { from: 12, to: 0 }, duration: 600, ease: 'out(3)' }, 300);
-  tl.add('.fig, .did', { id: 'Accuracy cards', opacity: { from: 0, to: 1 }, y: { from: 24, to: 0 }, duration: 700, ease: 'out(3)', delay: stagger(90) }, 400);
+  const tl = createTimeline({ id: 'Benchmark intro' });
+  tl.add(h.words, { id: 'Benchmark words', y: { from: '135%', to: '0%' }, duration: 800, ease: cubicBezier(.3, 0, .3, 1), delay: stagger(45) }, 0);
+  tl.add('.cmp-head p', { id: 'Benchmark copy', opacity: { from: 0, to: 1 }, y: { from: 12, to: 0 }, duration: 600, ease: 'out(3)' }, 300);
+  tl.add('.fig, .did', { id: 'Benchmark parts', opacity: { from: 0, to: 1 }, y: { from: 24, to: 0 }, duration: 700, ease: 'out(3)', delay: stagger(90) }, 400);
   tl.init();
   return () => h.revert();
 }
@@ -408,6 +408,18 @@ export function askIntro() {
   tl.add('.faq-side p', { id: 'FAQ copy', opacity: { from: 0, to: 1 }, y: { from: 12, to: 0 }, duration: 600, ease: 'out(3)' }, 300);
   tl.add(svg.createDrawable('.faq-list .sk-rule path'), { id: 'FAQ rules', draw: ['0 0', '0 1'], duration: 700, ease: 'inOut(2)', delay: stagger(70) }, 250);
   tl.add('.faq-row dt', { id: 'FAQ questions', opacity: { from: 0, to: 1 }, x: { from: -10, to: 0 }, duration: 500, ease: 'out(3)', delay: stagger(70) }, 350);
+  tl.init();
+  return () => h.revert();
+}
+
+/** The Privacy and terms page, once, on load: the heading, then the copy and the contents beside it, then the sections
+    on the right, top to bottom. */
+export function policyIntro() {
+  const h = splitText('#pol-h', { words: { wrap: 'clip' }, chars: false });
+  const tl = createTimeline({ id: 'Policy intro' });
+  tl.add(h.words, { id: 'Policy words', y: { from: '135%', to: '0%' }, duration: 800, ease: cubicBezier(.3, 0, .3, 1), delay: stagger(50) }, 0);
+  tl.add('.pol-side > :not(h1)', { id: 'Policy side', opacity: { from: 0, to: 1 }, y: { from: 12, to: 0 }, duration: 600, ease: 'out(3)', delay: stagger(80) }, 300);
+  tl.add('.pol-sec', { id: 'Policy sections', opacity: { from: 0, to: 1 }, y: { from: 16, to: 0 }, duration: 650, ease: 'out(3)', delay: stagger(70) }, 380);
   tl.init();
   return () => h.revert();
 }

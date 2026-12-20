@@ -77,7 +77,7 @@ export default function Records() {
     cols.forEach(({ e, st }) => {
       rosterNames(e).forEach(person);
       st.scored.forEach(r => {
-        const cell = { score: r.score, total: r.total, pass: r.total > 0 && r.score >= st.mark };
+        const cell = { score: r.score, total: r.total, pass: r.total > 0 && r.verdict !== 'fail' }; // flagged marks that decide it: not marked failed yet
         if (norm(r.p.name)) person(r.p.name).cells[e.id] = cell;
         else loose.push({ key: r.p.id, name: 'No name', cells: { [e.id]: cell }, named: false });
       });

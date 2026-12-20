@@ -64,7 +64,12 @@ export default function GradeHome() {
     setBusy(true);
     try {
       const ex = await readExamFile(await f.arrayBuffer(), f.name, xml);
-      if (!ex.gradable) { toast.warn('No questions with choices', `${shortFile(f.name)} has no numbered multiple-choice items.`); return; }
+      if (!ex.gradable) {
+        // say what was found, so a teacher knows whether the file or its layout is the trouble
+        const n = ex.questions.length;
+        toast.warn('No questions with choices', n ? `${n} numbered item${n > 1 ? 's' : ''} in ${shortFile(f.name)}, none with choices (A. B. C.) under ${n > 1 ? 'them' : 'it'}.` : `${shortFile(f.name)} has no numbered items (1. 2. 3.) in its text.`);
+        return;
+      }
       const e = newExam(ex, f.name, target);
       const keyed = ex.keyed ? `, ${ex.keyed} answers found` : '';
       toast.success(`${ex.gradable} questions read`, `${ex.maxChoices} choices max${keyed}`);

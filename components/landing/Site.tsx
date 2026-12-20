@@ -1,6 +1,7 @@
 'use client';
 /* What the site's pages share: the closing band, with the last call and the footer, and the frame for the pages beside the
-   landing page (Accuracy, Pricing, Questions), which plays one short entrance, and the band's own when it is reached. */
+   landing page (Benchmark, Pricing, Questions, Privacy and terms), which plays one short entrance, and the band's own when
+   it is reached. */
 import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
@@ -50,7 +51,7 @@ export function SiteFooter() {
       <EndDoodles />
       <section className="wrap end-cta" aria-labelledby="end-h">
         <h2 id="end-h">Try it on your next quiz.</h2>
-        <p>{installed ? 'Installed on this device.' : 'Open it once and it keeps working without signal.'}</p>
+        <p>{installed ? 'Installed on this device.' : 'No account needed. Your papers stay on your device.'}</p>
         <div className="end-btns">
           <Link href="/grade/" className="lb white">Grade a test<HIcon name="arrow" className="lb-go" size={18} /></Link>
           {!installed && install && <button type="button" className="lb line" onClick={doInstall}><HIcon name="download" size={18} />Install the app</button>}
@@ -65,14 +66,14 @@ export function SiteFooter() {
             <div><b>Easecan</b>{SITE_LINKS.map(l => (home && l.href.startsWith('/#') ? <a key={l.href} href={l.href}>{l.label}</a> : <Link key={l.href} href={l.href}>{l.label}</Link>))}</div>
           </nav>
         </div>
-        <div className="wrap ef-bottom"><span><HIcon name="lock" size={15} />Your papers never leave this browser.</span><span><HIcon name="offline" size={15} />Works offline</span></div>
+        <div className="wrap ef-bottom"><span><HIcon name="lock" size={15} />Your papers never leave this browser.</span><Link href="/policy/" className="ef-policy">Privacy and terms</Link></div>
       </footer>
     </div>
   );
 }
 
 /** A page of the site beside the landing page. Its entrance (motion.ts) runs once; without it the page simply shows. */
-export function SitePage({ intro, children }: { intro: 'priceIntro' | 'compareIntro' | 'askIntro'; children: ReactNode }) {
+export function SitePage({ intro, children }: { intro: 'priceIntro' | 'compareIntro' | 'askIntro' | 'policyIntro'; children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
   useSiteScrollbar();
   useEffect(() => {

@@ -2,7 +2,7 @@
 /* Scanning: the camera (Scanner.tsx) or photos, and on a laptop the card that links a phone. */
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import Ico from '@/components/icons';
-import { GradeExam, layoutOf, Paper, passMark, scorePaper, uid } from '@/lib/omr/store';
+import { GradeExam, layoutOf, Paper, paperVerdict, scorePaper, uid } from '@/lib/omr/store';
 import type { ScanResult } from '@/lib/omr/scan';
 import { PAPERS } from '@/lib/omr/sheet';
 import { showCode, type HostSync } from '@/lib/omr/sync';
@@ -277,7 +277,7 @@ export default function ScanTab({
           <div className="r-list">
             {recentLive.map(p => {
               const s = scorePaper(e, p.answers, p.overrides);
-              const pass = !s.total || s.score >= passMark(e, s.total);
+              const pass = paperVerdict(e, p.answers, p.overrides) !== 'fail';
               const pct = s.total ? Math.round((100 * s.score) / s.total) : 0;
               return (
                 <button key={p.id} type="button" className="sc-rec-row" onClick={() => review?.(p.id)}>

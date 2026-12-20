@@ -70,7 +70,7 @@ export function sheetKey(e: GradeExam): Record<number, string[]> {
 export function rosterNames(e: GradeExam) {
   return e.roster.split(/\r?\n/).map(l => l.trim().replace(/^[0-9][0-9\-]*\s*[,;\t ]\s*/, '')).filter(Boolean);
 }
-export const FLAG: Status[] = ['multi', 'faint', 'erased', 'stray', 'unreadable'];
+export const FLAG: Status[] = ['multi', 'faint', 'erased', 'stray', 'unreadable', 'unsure'];
 export function scorePaper(e: GradeExam, answers: Answer[], overrides: Record<number, string[]>) {
   const key = sheetKey(e); let score = 0, total = 0, flags = 0;
   answers.forEach(a => {
@@ -85,6 +85,20 @@ export function scorePaper(e: GradeExam, answers: Answer[], overrides: Record<nu
 /** passing score: at least passPct of the items, rounded up (75% of 65 items is 49) */
 export const passPctOf = (e: GradeExam) => e.passPct ?? 75;
 export const passMark = (e: GradeExam, total: number) => Math.ceil((passPctOf(e) / 100) * total - 1e-9);
+/** Pass or fail, or not yet known: each flagged answer not yet looked at may be counted wrongly either way (one now
+    counted right may be wrong, one not counted may be right), so while the flagged ones could still carry the score
+    across the pass mark, the paper is "check" and not given a verdict. */
+export function paperVerdict(e: GradeExam, answers: Answer[], overrides: Record<number, string[]>): 'pass' | 'fail' | 'check' | null {
+  const key = sheetKey(e); let score = 0, total = 0, down = 0, up = 0;
+  answers.forEach(a => {
+    const k = key[a.q]; if (!k?.length) return; total++;
+    const got = overrides[a.q] ?? a.marked; const right = got.length === 1 && k.includes(got[0]); if (right) score++;
+    if (!overrides[a.q] && FLAG.includes(a.status)) { if (right) down++; else up++; }
+  });
+  if (!total) return null;
+  const mark = passMark(e, total);
+  return score - down >= mark ? 'pass' : score + up < mark ? 'fail' : 'check';
+}
 
 /** what a paper's answers come to, item by item, for the review and the class statistics */
 export type Verdict = 'right' | 'wrong' | 'blank' | 'check' | 'nokey';
@@ -98,11 +112,13 @@ export function verdictOf(key: string[] | undefined, got: string[], flagged: boo
 /** class results for one exam: the four headline numbers, pass and fail, and how each item went */
 export function examStats(e: GradeExam, papers: Paper[]) {
   const key = sheetKey(e); const qs = sheetQuestions(e);
-  const scored = papers.map(p => ({ p, ...scorePaper(e, p.answers, p.overrides) }));
+  // a paper whose flagged marks could still carry it across the pass mark is neither passed nor failed until they are looked at
+  const scored = papers.map(p => ({ p, ...scorePaper(e, p.answers, p.overrides), verdict: paperVerdict(e, p.answers, p.overrides) }));
   const total = Object.keys(key).length; const mark = passMark(e, total);
   const scores = scored.map(s => s.score);
   const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : 0;
-  const passed = total ? scored.filter(s => s.score >= mark).length : 0;
+  const passed = total ? scored.filter(s => s.verdict === 'pass').length : 0;
+  const open = total ? scored.filter(s => s.verdict === 'check').length : 0;
   const items = qs.map((q, i) => {
     const n = i + 1; const k = key[n] || []; const counts: Record<string, number> = {}; let right = 0, seen = 0, blank = 0;
     papers.forEach(p => {
@@ -116,7 +132,7 @@ export function examStats(e: GradeExam, papers: Paper[]) {
     return { n, q, k, seen, right, blank, pct: seen ? right / seen : 0, common: wrong ? { l: wrong[0], count: wrong[1] } : null };
   });
   return {
-    total, mark, avg, passed, failed: total ? scored.length - passed : 0,
+    total, mark, avg, passed, failed: total ? scored.length - passed - open : 0, open,
     highest: scores.length ? Math.max(...scores) : 0, lowest: scores.length ? Math.min(...scores) : 0,
     checked: scored.filter(s => !s.flags).length, scored, items,
   };

@@ -3,7 +3,8 @@
   "scan": {
     "roots": [
       "components/landing",
-      "app/page.tsx"
+      "app/page.tsx",
+      "components/grade/motion.ts"
     ],
     "exclude": [
       "out",

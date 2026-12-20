@@ -5,10 +5,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import Ico from '@/components/icons';
 import Panel from './Panel';
-import { FLAG, GradeExam, Paper, passMark, rosterNames, scorePaper, sheetKey, sheetQuestions, Verdict, verdictOf } from '@/lib/omr/store';
+import { FLAG, GradeExam, Paper, paperVerdict, passMark, rosterNames, scorePaper, sheetKey, sheetQuestions, Verdict, verdictOf } from '@/lib/omr/store';
 
-const STATUS: Record<string, string> = { multi: '2 marks', faint: 'Faint', erased: 'Erased', stray: 'Stray', unreadable: 'Unread' };
-const STATUS_LONG: Record<string, string> = { multi: 'Two marks', faint: 'A faint mark', erased: 'An erasure', stray: 'A stray mark', unreadable: 'Not in the photo' };
+const STATUS: Record<string, string> = { multi: '2 marks', faint: 'Faint', erased: 'Erased', stray: 'Stray', unreadable: 'Unread', unsure: 'Unclear' };
+const STATUS_LONG: Record<string, string> = { multi: 'Two marks', faint: 'A faint mark', erased: 'An erasure', stray: 'A stray mark', unreadable: 'Not in the photo', unsure: 'A mark the scanner could read either way' };
 type Filter = 'all' | 'check' | 'wrong';
 
 export function ScoreRing({ score, total, passed, size = 54 }: { score: number; total: number; passed: boolean; size?: number }) {
@@ -32,7 +32,7 @@ export default function PaperView({ e, p, onChange, onDelete, onClose }: { e: Gr
   if (!cur) return null;
 
   const s = scorePaper(e, cur.answers, cur.overrides);
-  const mark = passMark(e, s.total); const passed = s.total > 0 && s.score >= mark;
+  const mark = passMark(e, s.total); const verdict = paperVerdict(e, cur.answers, cur.overrides); const passed = verdict === 'pass';
   const rows = cur.answers.map(a => {
     const k = key[a.q] || []; const got = cur.overrides[a.q] ?? a.marked; const fixed = !!cur.overrides[a.q];
     const flagged = !fixed && FLAG.includes(a.status);
@@ -54,9 +54,9 @@ export default function PaperView({ e, p, onChange, onDelete, onClose }: { e: Gr
 
   return (
     <Panel open={!!p} onClose={onClose} width={680}
-      lead={<ScoreRing score={s.score} total={s.total} passed={passed} />}
+      lead={<ScoreRing score={s.score} total={s.total} passed={verdict !== 'fail'} />}
       title={cur.name || 'No name yet'}
-      description={s.total ? `${s.score} of ${s.total} · ${passed ? 'passed' : 'failed'}, pass at ${mark}` : 'Set the key to score it'}
+      description={s.total ? `${s.score} of ${s.total} · ${verdict === 'check' ? 'the flagged marks decide it' : passed ? 'passed' : 'failed'}, pass at ${mark}` : 'Set the key to score it'}
       footer={<button className="btn ghost danger" onClick={onDelete}><Ico n="trash" s={17} />Delete paper</button>}>
       <label className="field pv-name">Name
         <input className="input" value={cur.name} placeholder={names.length ? 'Type or pick from the class list' : 'As written on the sheet'} list="roster-names" onChange={ev => onChange({ ...cur, name: ev.target.value })} />

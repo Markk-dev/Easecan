@@ -1,0 +1,6 @@
+{
+  "redirects": [
+    { "source": "/accuracy", "destination": "/benchmark/", "permanent": true },
+    { "source": "/accuracy/", "destination": "/benchmark/", "permanent": true }
+  ]
+}

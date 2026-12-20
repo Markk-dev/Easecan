@@ -3,9 +3,10 @@
    page, so the look is read from the drawing: a coloured box behind a word is a highlighter or shading, a thin rule under
    it an underline, a bold font is bold, a coloured fill is a colour. Lines are rebuilt from where the glyphs stand (a wide
    gap is a tab, as between choices on one line); a line that runs to the margin and goes on below is one paragraph.
-   No library: objects, compressed streams (DecompressionStream, built into browsers), fonts and their Unicode maps are
-   read here. A scanned PDF (only pictures) has no text to read, and says so. */
+   No library: objects, compressed streams (inflate.ts), fonts and their Unicode maps are read here. A scanned PDF (only
+   pictures) has no text to read, and says so. */
 import { win1252, type Para, type Seg } from './exam';
+import { inflateSync } from './inflate';
 
 class Name { constructor(public n: string) {} }
 class Ref { constructor(public num: number) {} }
@@ -93,12 +94,33 @@ class Lex {
 }
 
 /* ---------- streams ---------- */
-async function inflate(d: Uint8Array, raw = false): Promise<Uint8Array> {
+/** Compressed streams are read by inflate.ts, the same on every phone and computer. Only if that gets nothing out of
+    one (a stream it cannot read) is the browser's own inflater tried, where there is one. */
+async function inflate(d: Uint8Array): Promise<Uint8Array> {
+  const out = inflateSync(d);
+  if (out.length || typeof DecompressionStream === 'undefined') return out;
+  try { return await inflateStream(d); } catch { return out; }
+}
+/** The browser's inflater gives back nothing at all when anything follows the end of the compressed data (a line break
+    before "endstream" is enough), so the data is fed in pieces and read as it comes, and the last piece is small: only
+    what comes out of it can be lost. If nothing came out, the line breaks at the end are left off and it is tried
+    again, then as raw deflate (no zlib header). */
+async function inflateStream(d: Uint8Array, raw = false, trimmed = false): Promise<Uint8Array> {
   const ds = new DecompressionStream(raw ? 'deflate-raw' : 'deflate');
-  const w = ds.writable.getWriter(); w.write(d.slice()).catch(() => {}); w.close().catch(() => {});
+  const w = ds.writable.getWriter();
+  const feed = (async () => {
+    const tail = Math.max(0, d.length - 64);
+    for (let at = 0; at < tail; at += 32768) await w.write(d.slice(at, Math.min(tail, at + 32768)));
+    await w.write(d.slice(tail)); await w.close();
+  })().catch(() => {});
   const r = ds.readable.getReader(); const parts: Uint8Array[] = []; let n = 0;
   try { for (;;) { const { done, value } = await r.read(); if (done) break; parts.push(value); n += value.length; } } catch { /* junk after the end, or a cut stream: keep what came out */ }
-  if (!n && !raw) return inflate(d, true);
+  await feed;
+  if (!n) {
+    let e = d.length; while (e > 0 && WS[d[e - 1]]) e--;
+    if (!trimmed && e < d.length) return inflateStream(d.subarray(0, e), raw, true);
+    if (!raw) return inflateStream(d, true);
+  }
   const out = new Uint8Array(n); let at = 0; parts.forEach(p => { out.set(p, at); at += p.length; }); return out;
 }
 function unpredict(d: Uint8Array, p: Obj): Uint8Array {
@@ -210,6 +232,10 @@ export async function pdfParas(b: Uint8Array): Promise<Para[]> {
   const N = (o: Obj | undefined) => { const r = R(o); return r instanceof Name ? r.n : ''; };
   const decode = async (s: Stream): Promise<Uint8Array> => {
     let d = s.raw; const f = R(s.dict.get('Filter')); const fs = Array.isArray(f) ? f : f ? [f] : [];
+    // a length given as a reference to another object is only known now: the stream was cut at "endstream", with the
+    // line break before it, which an inflater takes for junk
+    const len = R(s.dict.get('Length'));
+    if (typeof len === 'number' && len > 0 && len < d.length && d.subarray(len).every(c => WS[c] === 1)) d = d.subarray(0, len);
     const p = R(s.dict.get('DecodeParms')); const ps = Array.isArray(p) ? p : [p];
     for (let k = 0; k < fs.length; k++) {
       const n = N(fs[k]);

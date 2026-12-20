@@ -65,7 +65,7 @@ export function score(r: ScanResult, truth: Truth): Score {
     s.total++;
     if (a.status === 'unreadable') { s.unread++; s.detail.push(`${a.q}:unread`); continue; }
     const want = e.length > 1 ? 'multi' : e ? 'ok' : 'blank';
-    if (got === e && (a.status === want || (want === 'ok' && (a.status === 'faint' || a.status === 'erased')))) { if (a.status === want) s.right++; else { s.flaggedRight++; s.detail.push(`${a.q}:${a.status}`); } continue; }
+    if (got === e && (a.status === want || (want === 'ok' && (a.status === 'faint' || a.status === 'erased' || a.status === 'unsure')))) { if (a.status === want) s.right++; else { s.flaggedRight++; s.detail.push(`${a.q}:${a.status}`); } continue; }
     s.wrong++; s.detail.push(`${a.q}:${e || '-'}→${got || '-'}/${a.status}[${a.fills.map(f => f.toFixed(2)).join(' ')}]`);
     if (!e && got) s.falseMark++; if (e && !got) s.missed++;
   }

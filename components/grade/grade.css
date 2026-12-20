@@ -336,16 +336,17 @@ body[data-cam] :is(.g-dlg-back, .g-dlg, [data-slot=drawer-overlay], [data-slot=d
 .lnk-item-meta { color: var(--ink-muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lnk-item-state { display: inline-flex; align-items: center; gap: 5px; color: var(--brand-press); font-size: 13px; font-weight: 500; }
 .lnk-item-state[data-acked] { color: var(--ink-muted); font-weight: 400; }
-/* the scanner: the camera's picture fills the screen, a fine outline lies on the paper wherever it is, and the island at
-   the top receives each paper (Scanner.tsx) */
-.cam { position: fixed; inset: 0; z-index: 120; overflow: hidden; background: #0c0c0b; color: #fff; animation: fade .3s var(--ease-io); interpolate-size: allow-keywords; }
-.cam-stage { position: absolute; inset: 0; overflow: hidden; }
-/* the frame: a thin paper-white line round the view, clay while a sheet is held steady. --fi is its distance from each edge */
-.cam { --ft: max(10px, calc(env(safe-area-inset-top) + 6px)); --fb: max(10px, calc(env(safe-area-inset-bottom) + 6px)); --fx: 10px; }
-.cam-frame { position: absolute; z-index: 4; inset: var(--ft) var(--fx) var(--fb); border: 1.5px solid rgba(255, 253, 248, .82); border-radius: 26px; pointer-events: none;
-  box-shadow: 0 0 0 100vmax rgba(12, 12, 11, .28); transition: border-color .5s var(--ease-io); }
+/* the scanner: the camera's picture in a rounded frame, inset from the screen's edges, with a bar under it for what to
+   tap (back on the left; sound and light on the right). A fine outline lies on the paper wherever it is, and the island
+   at the top of the picture receives each paper (Scanner.tsx). On a phone held sideways the bar stands at the right. */
+.cam { position: fixed; inset: 0; z-index: 120; overflow: hidden; background: #0c0c0b; color: #fff; animation: fade .3s var(--ease-io); interpolate-size: allow-keywords;
+  --ft: max(10px, calc(env(safe-area-inset-top) + 6px)); --fb: max(6px, env(safe-area-inset-bottom)); --fx: 10px; --bar: 84px;
+  --view: var(--ft) var(--fx) calc(var(--fb) + var(--bar)); }
+.cam-stage { position: absolute; inset: var(--view); overflow: hidden; border-radius: 24px; background: #050505; isolation: isolate; }
+/* the frame's edge: a fine paper-white line, clay while a sheet is held steady */
+.cam-frame { position: absolute; z-index: 4; inset: var(--view); border: 1.5px solid rgba(255, 253, 248, .72); border-radius: 24px; pointer-events: none; transition: border-color .5s var(--ease-io); }
 .cam-frame[data-steady] { border-color: var(--brand); }
-.cam-stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.cam-stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 /* the picture steps back while a score or a question is up */
 .cam-stage::after { content: ''; position: absolute; inset: 0; background: rgba(12, 12, 11, .5); opacity: 0; transition: opacity .3s var(--ease-io); pointer-events: none; }
 .cam:is([data-phase=got], [data-phase=partial]) .cam-stage::after { opacity: 1; }
@@ -367,20 +368,29 @@ body[data-cam] :is(.g-dlg-back, .g-dlg, [data-slot=drawer-overlay], [data-slot=d
 .cam-marks { fill: rgba(255, 255, 255, .22); stroke: #fff; stroke-width: 1.5; }
 .cam-thumb { position: absolute; z-index: 3; opacity: 0; border-radius: 4px; pointer-events: none; will-change: transform, opacity; }
 
-/* everything to tap sits in one row under the thumb; on a phone held sideways it stands at the right */
-.cam-btn { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: rgba(20, 19, 18, .55); color: #fff; cursor: pointer;
-  transition: background-color .2s, color .2s, transform .2s var(--ease-spring); -webkit-tap-highlight-color: transparent; }
-.cam-btn:hover { background: rgba(60, 57, 54, .7); }
-.cam-btn:active { transform: scale(.92); }
+/* the bar: buttons drawn with the frame's own fine paper line, so they belong to it. Each fills with paper when pressed
+   or on; the light, when on, stays filled */
+.cam-bot { position: absolute; z-index: 5; left: calc(var(--fx) + 4px); right: calc(var(--fx) + 4px); bottom: var(--fb); height: var(--bar); display: flex; align-items: center; gap: 10px; }
+.cam-btn { position: relative; display: grid; place-items: center; flex: none; width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #fffdf8; cursor: pointer;
+  transition: background-color .25s var(--ease-io), color .25s var(--ease-io), transform .3s var(--ease-spring); -webkit-tap-highlight-color: transparent; }
+.cam-btn:hover { background: rgba(255, 253, 248, .1); }
+.cam-btn:active { transform: scale(.9); background: rgba(255, 253, 248, .2); }
 .cam-btn:focus-visible { outline: 2px solid #fffdf8; outline-offset: 2px; }
-.cam-btn[aria-pressed=false] { color: rgba(255, 255, 255, .7); }
+.cam-back { width: 54px; height: 54px; box-shadow: inset 0 0 0 1.5px rgba(255, 253, 248, .72); }
+.cam-back:active { background: #fffdf8; color: var(--ink); }
+.cam-tools { display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 99px; box-shadow: inset 0 0 0 1.5px rgba(255, 253, 248, .72); }
+.cam-tools .cam-btn { width: 44px; height: 44px; }
+.cam-btn[aria-pressed=false] { color: rgba(255, 253, 248, .6); }
 .cam-btn.cam-light[aria-pressed=true] { background: #fffdf8; color: var(--ink); }
 .cam-btn.cam-light[aria-pressed=true] .ico path { fill: currentColor; }
-.cam-bot { position: absolute; z-index: 5; inset: auto calc(var(--fx) + 10px) calc(var(--fb) + 10px); display: flex; align-items: center; gap: 10px; }
-.cam-count { margin-inline: 4px auto; padding: 7px 12px; border-radius: 99px; background: rgba(20, 19, 18, .55); font-size: 13px; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; }
+.cam-count { margin-inline: auto; padding: 8px 13px; border-radius: 99px; background: rgba(255, 253, 248, .08); color: rgba(255, 253, 248, .86); font-size: 13px; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
 @media (orientation: landscape) and (max-height: 540px) {
-  .cam-bot { inset: calc(var(--ft) + 10px) calc(var(--fx) + 10px) calc(var(--fb) + 10px) auto; flex-direction: column; justify-content: center; }
-  .cam-count { margin: 0 0 auto; padding: 7px 9px; order: 3; margin-block: auto 0; }
+  .cam { --ft: max(8px, env(safe-area-inset-top)); --fb: max(8px, env(safe-area-inset-bottom)); --fx: max(10px, env(safe-area-inset-left)); --bar: 90px;
+    --view: var(--ft) calc(var(--fx) + var(--bar)) var(--fb) var(--fx); }
+  .cam-bot { left: auto; right: var(--fx); top: var(--ft); bottom: var(--fb); width: var(--bar); height: auto; flex-direction: column; justify-content: center; }
+  .cam-back { order: 3; } .cam-tools { flex-direction: column; } .cam-count { margin-block: auto; padding: 7px 9px; font-size: 12px; }
+  .cam .isl { inset-inline: var(--fx) calc(var(--fx) + var(--bar)); }
+  .cam .isl-burst { left: calc((100% - var(--bar)) / 2); }
 }
 
 /* the island: a small dark pill that says what to do. It opens sideways into one slim row when a paper arrives, about as
@@ -390,6 +400,7 @@ body[data-cam] :is(.g-dlg-back, .g-dlg, [data-slot=drawer-overlay], [data-slot=d
   transition: width .5s var(--ease-spring), border-radius .4s var(--ease-io); }
 .isl:is([data-phase=got], [data-phase=partial]) { width: min(350px, calc(100% - 24px)); border-radius: 25px; }
 .isl[data-phase=got] { animation: islGot .8s var(--ease-spring); }
+.cam .isl[data-phase=got] { animation: none; } /* in the scanner the landing is a timeline (components/grade/motion.ts) */
 @keyframes islGot { 0% { scale: .9; } 55% { scale: 1.03; } 100% { scale: 1; } }
 @keyframes pulse { 50% { opacity: .3; transform: scale(.7); } }
 .isl-pill { display: flex; align-items: center; gap: 8px; min-width: 0; height: 38px; padding: 0 15px 0 13px; font-size: 13.5px; font-weight: 500; white-space: nowrap; }
@@ -431,12 +442,15 @@ button.isl-txt:focus-visible { outline: 2px solid var(--brand); outline-offset: 
 .isl-warn { display: flex; align-items: center; gap: 7px; margin: 0; padding: 1px 14px 11px; color: rgba(255, 255, 255, .8); font-size: 12.5px; }
 .isl-warn svg { flex: none; color: #f0a888; } .isl-warn span { flex: 1; }
 .isl-link { padding: 0; border: 0; background: none; color: #fff; font: 600 13px/1.3 var(--font-sans); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-/* a paper lands: light runs out from the island over the picture, with a few sparks. Only transforms and opacity move. */
+/* a paper lands like a drop in water: the island dips under it and rises, fine rings run out from under it (the
+   timeline in components/grade/motion.ts), then the light and a few sparks. Only transforms and opacity move. */
 .isl-burst { position: absolute; z-index: 4; left: 50%; top: calc(var(--ft, 12px) + 37px); width: 0; height: 0; pointer-events: none; }
+.isl-ring { position: absolute; left: -80px; top: -80px; width: 160px; height: 160px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(255, 253, 248, .85); opacity: 0; }
 .isl-wave { position: absolute; left: -180px; top: -180px; width: 360px; height: 360px; border-radius: 50%; opacity: 0; background: radial-gradient(closest-side, transparent 52%, rgba(255, 253, 248, .5) 78%, transparent 100%); animation: islWave 1.6s var(--ease-out) forwards; }
 .isl-wave.two { animation-delay: .25s; background: radial-gradient(closest-side, transparent 60%, color-mix(in srgb, var(--brand) 55%, transparent) 84%, transparent 100%); }
+.cam .isl-wave { animation-delay: .2s; } .cam .isl-wave.two { animation-delay: .45s; }
 @keyframes islWave { 0% { opacity: .95; transform: scale(.2); } 100% { opacity: 0; transform: scale(2.1); } }
-.isl-burst b { position: absolute; left: -2px; top: -2px; width: 4px; height: 4px; border-radius: 50%; background: #fffdf8; opacity: 0; transform: rotate(var(--a)) translateX(30px); animation: islSpark 1.15s var(--w) var(--ease-out) forwards; }
+.isl-burst b { position: absolute; left: -2px; top: -2px; width: 4px; height: 4px; border-radius: 50%; background: #fffdf8; opacity: 0; transform: rotate(var(--a)) translateX(30px); animation: islSpark 1.15s calc(var(--w) + .2s) var(--ease-out) forwards; }
 .isl-burst b:nth-of-type(3n) { background: var(--brand); }
 @keyframes islSpark { 0% { opacity: 1; transform: rotate(var(--a)) translateX(30px) scale(1); } 100% { opacity: 0; transform: rotate(var(--a)) translateX(calc(30px + var(--d))) scale(.3); } }
 /* a toast never covers the camera; the island says it instead */
@@ -486,6 +500,7 @@ body[data-cam] .toasts { display: none; }
 .st-dot { position: absolute; z-index: 1; width: 24px; height: 24px; margin: 0 0 1px -12px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
 .st-dot::after { content: ''; position: absolute; inset: 6px; border-radius: 50%; background: var(--ink-soft); box-shadow: 0 0 0 2px var(--oat); transition: transform .2s var(--ease-spring); }
 .st-dot[data-pass=false]::after { background: var(--brand); }
+.st-dot[data-pass=check]::after { background: var(--surface-card); box-shadow: inset 0 0 0 2px var(--ink-soft), 0 0 0 2px var(--oat); } /* not decided: a ring, not a dot */
 .st-dot:hover::after, .st-dot:focus-visible::after { transform: scale(1.35); }
 .st-dot:focus-visible { outline: none; }
 .st-tip { position: absolute; bottom: calc(100% + 6px); left: 50%; translate: -50% 4px; display: grid; gap: 1px; padding: 8px 11px; border: 1px solid var(--line-strong); border-radius: 9px; background: #fffdf8;
@@ -508,6 +523,7 @@ body[data-cam] .toasts { display: none; }
 .r-meter { position: relative; display: block; height: 6px; border-radius: 6px; background: rgba(31, 30, 29, .08); }
 .r-meter i { display: block; height: 100%; border-radius: inherit; background: var(--ink-soft); }
 .r-meter[data-pass=false] i { background: var(--brand); }
+.r-meter[data-pass=check] i { background: repeating-linear-gradient(-45deg, var(--ink-soft) 0 3px, color-mix(in srgb, var(--ink-soft) 45%, transparent) 3px 6px); }
 .r-meter s { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink-muted); }
 .r-res { color: var(--ink-muted); font-size: 14px; white-space: nowrap; }
 .r-go { color: var(--ink-faint); }
