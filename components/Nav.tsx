@@ -32,9 +32,9 @@ export function Ink({ i = 0 }: { i?: number }) {
 /** the site's pages and the landing page's parts, in the header and the footer */
 export const SITE_LINKS = [
   { href: '/#how', label: 'How it works' }, { href: '/accuracy/', label: 'Accuracy' },
-  { href: '/pricing/', label: 'Pricing' }, { href: '/#faq', label: 'Questions' },
+  { href: '/pricing/', label: 'Pricing' }, { href: '/questions/', label: 'Questions' },
 ];
-const SITE = ['/', '/accuracy/', '/pricing/'];
+const SITE = ['/', '/accuracy/', '/pricing/', '/questions/'];
 
 /** The site's header, on the landing page and the pages beside it: the name on the left, the links in the middle, the main
     action on the right. On a phone the links are behind a menu button. It turns solid once the page scrolls. */

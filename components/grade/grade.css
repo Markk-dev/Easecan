@@ -550,7 +550,13 @@ body[data-cam] .toasts { display: none; }
 .rec-facts > div:first-child { border-left: 0; }
 .rec-facts dt { color: var(--ink-muted); font-size: 13.5px; font-weight: 500; }
 .rec-facts dd { margin: 0; font-family: var(--font-display); font-size: 27px; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.rec-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: #fffdf8; scrollbar-width: thin; }
+.rec-scroll { overflow: auto; max-height: calc(100dvh - 112px); border: 1px solid var(--line); border-radius: 12px; background: #fffdf8; scrollbar-width: thin; }
+/* the exam names stay on top and the class average at the bottom while the rows scroll under them (the box scrolls
+   both ways, so the student names stay pinned on the left too) */
+.rec-table thead th { position: sticky; top: 0; z-index: 2; background: #fffdf8; }
+.rec-table tfoot th, .rec-table tfoot td { position: sticky; bottom: 0; z-index: 2; box-shadow: inset 0 1px 0 var(--line-strong); }
+.rec-table thead .rec-who, .rec-table tfoot .rec-who { z-index: 3; }
+.rec-table tfoot .rec-who { box-shadow: 1px 0 0 var(--line), inset 0 1px 0 var(--line-strong); }
 .rec-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14.5px; font-variant-numeric: tabular-nums; }
 .rec-table th, .rec-table td { min-width: 96px; padding: 12px 18px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
 .rec-table thead th { vertical-align: bottom; padding-top: 16px; color: var(--ink-muted); font-size: 13.5px; font-weight: 500; border-bottom-color: var(--line-strong); }
@@ -566,7 +572,7 @@ body[data-cam] .toasts { display: none; }
 .rec-table td[data-fail=true] { color: var(--brand-press); font-weight: 600; }
 .rec-table .rec-avg { color: var(--ink); font-weight: 600; box-shadow: inset 1px 0 0 var(--line); }
 .rec-table tfoot th, .rec-table tfoot td { border-bottom: 0; background: #f7f3eb; font-weight: 600; color: var(--ink); }
-.rec-table tbody tr:last-child > * { border-bottom-color: var(--line-strong); }
+.rec-table tbody tr:last-child > * { border-bottom: 0; }
 .rec-gap { color: var(--ink-faint); font-weight: 400; }
 .rec-key { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; color: var(--ink-muted); font-size: 13px; }
 .rec-key i { width: 10px; height: 10px; border-radius: 3px; background: var(--brand); }
@@ -675,4 +681,5 @@ body[data-cam] .toasts { display: none; }
   .rec-table[data-few] .rec-who { width: auto; }
   .rec-table th, .rec-table td { padding: 12px 14px; }
   .rec-table .rec-who { min-width: 136px; max-width: 170px; }
+  .rec-scroll { max-height: calc(100dvh - 176px); }
 }

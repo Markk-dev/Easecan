@@ -388,22 +388,22 @@ export function priceIntro() {
   return () => h.revert();
 }
 
-/** The Accuracy page, once, on load: the heading, the copy under it, then the first figure. Each chart draws its own
+/** The Accuracy page, once, on load: the heading, the line under it, then the charts and the band under them, one after another. Each chart draws its own
     lines when it comes on screen (LineChart.tsx). */
 export function compareIntro() {
   const h = splitText('#cmp-h', { words: { wrap: 'clip' }, chars: false });
   const tl = createTimeline({ id: 'Accuracy intro' });
   tl.add(h.words, { id: 'Accuracy words', y: { from: '135%', to: '0%' }, duration: 800, ease: cubicBezier(.3, 0, .3, 1), delay: stagger(45) }, 0);
-  tl.add('.cmp-head p', { id: 'Accuracy copy', opacity: { from: 0, to: 1 }, y: { from: 12, to: 0 }, duration: 600, ease: 'out(3)', delay: stagger(90) }, 300);
-  tl.add('.fig:first-child', { id: 'First figure', opacity: { from: 0, to: 1 }, y: { from: 24, to: 0 }, duration: 700, ease: 'out(3)' }, 450);
+  tl.add('.cmp-head p', { id: 'Accuracy copy', opacity: { from: 0, to: 1 }, y: { from: 12, to: 0 }, duration: 600, ease: 'out(3)' }, 300);
+  tl.add('.fig, .did', { id: 'Accuracy cards', opacity: { from: 0, to: 1 }, y: { from: 24, to: 0 }, duration: 700, ease: 'out(3)', delay: stagger(90) }, 400);
   tl.init();
   return () => h.revert();
 }
 
-/** Questions: the heading, then the hand-drawn rules between the questions, top to bottom. */
-export function faqReveal() {
+/** The Questions page, once, on load: the heading, then the hand-drawn rules between the questions, top to bottom. */
+export function askIntro() {
   const h = splitText('#faq-h', { words: { wrap: 'clip' }, chars: false });
-  const tl = createTimeline({ id: 'FAQ reveal', autoplay: onScroll({ id: 'FAQ reveal observer', target: '#faq', enter: '85% start', leave: 'start end', sync: 'play none', repeat: false }) });
+  const tl = createTimeline({ id: 'FAQ reveal' });
   tl.add(h.words, { id: 'FAQ words', y: { from: '135%', to: '0%' }, duration: 800, ease: cubicBezier(.3, 0, .3, 1), delay: stagger(50) }, 0);
   tl.add('.faq-side p', { id: 'FAQ copy', opacity: { from: 0, to: 1 }, y: { from: 12, to: 0 }, duration: 600, ease: 'out(3)' }, 300);
   tl.add(svg.createDrawable('.faq-list .sk-rule path'), { id: 'FAQ rules', draw: ['0 0', '0 1'], duration: 700, ease: 'inOut(2)', delay: stagger(70) }, 250);
