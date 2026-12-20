@@ -327,6 +327,13 @@ a.sr:focus {
   color: var(--ink);
 }
 
+.brand-back {
+  display: none;
+  flex: none;
+  color: var(--ink-muted);
+  margin-left: -4px;
+}
+
 .brand-word {
   display: inline-block;
   padding-right: .08em;
@@ -1104,6 +1111,10 @@ textarea.input {
     display: none;
   }
 
+  .brand-back {
+    display: block;
+  }
+
   /* the dock: a paper bar floating above the bottom edge; the open page or section is filled with clay */
   .dock {
     position: fixed;
@@ -1187,15 +1198,15 @@ textarea.input {
   left: 0;
   top: 0;
   width: max-content;
-  max-width: 270px;
-  padding: 5px 15px 7px;
+  max-width: 240px;
+  padding: 6px 11px;
   color: var(--ink);
-  font: 600 20px/1.08 var(--font-hand);
+  font: 500 12.5px/1.35 var(--font-sans);
   text-align: center;
   text-wrap: balance;
   overflow-wrap: anywhere;
   pointer-events: none;
-  animation: tipIn .24s var(--ease-spring);
+  animation: tipIn .2s var(--ease-spring);
 }
 
 .tip svg {

@@ -17,6 +17,7 @@ import ResultsTab from '@/components/grade/ResultsTab';
 import PaperView from '@/components/grade/PaperView';
 import { FolderPicker, folderName, inFolder } from '@/components/grade/Folders';
 import LeaveGuard from '@/components/grade/LeaveGuard';
+import { DeletePaperConfirm } from '@/components/grade/SwipeDelete';
 
 type Tab = 'key' | 'sheet' | 'scan' | 'results';
 const TABS: { id: Tab; label: string; short: string; icon: IcoName }[] = [
@@ -49,6 +50,7 @@ function ExamPage() {
   const eRef = useRef(e); eRef.current = e;
   const [tab, setTab] = useState<Tab | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<Paper | null>(null);
   const [moving, setMoving] = useState(false);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   useEffect(() => setSlot(document.getElementById('nav-sections')), []);
@@ -135,12 +137,29 @@ function ExamPage() {
       <div key={cur} className="g-section">
         {cur === 'key' && <KeyTab e={e} set={set} onDone={() => go('sheet')} />}
         {cur === 'sheet' && <SheetTab e={e} set={set} />}
-        {cur === 'scan' && <ScanTab e={e} papers={papers} setPapers={setPapers} review={pid => { setViewing(pid); }} toResults={() => go('results')} sync={sync} />}
-        {cur === 'results' && <ResultsTab e={e} set={set} papers={papers} open={setViewing} />}
+        {cur === 'scan' && <ScanTab e={e} papers={papers} setPapers={setPapers} review={pid => { setViewing(pid); }} onDelete={setDeleting} toResults={() => go('results')} sync={sync} />}
+        {cur === 'results' && <ResultsTab e={e} set={set} papers={papers} open={setViewing} onDelete={setDeleting} />}
       </div>
       <PaperView e={e} p={paper} onClose={() => setViewing(null)}
         onChange={p => setPapers(list => list.map(x => (x.id === p.id ? p : x)))}
-        onDelete={() => { if (!paper) return; const old = paper; setPapers(list => list.filter(x => x.id !== old.id)); setViewing(null); toast('Paper deleted', { action: { label: 'Undo', run: () => setPapers(l => [old, ...l]) } }); }} />
+        onDelete={() => { if (paper) setDeleting(paper); }} />
+      <DeletePaperConfirm
+        open={!!deleting}
+        summary={deleting ? (() => {
+          const s = scorePaper(e, deleting.answers, deleting.overrides);
+          return `${deleting.name || 'Unnamed paper'}${s.total ? ` · ${s.score} of ${s.total}` : ''}`;
+        })() : undefined}
+        body="This removes the graded paper from this exam’s results. You can still tap Undo right after deleting."
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => {
+          if (!deleting) return;
+          const old = deleting;
+          setDeleting(null);
+          setPapers(list => list.filter(x => x.id !== old.id));
+          setViewing(v => (v === old.id ? null : v));
+          toast('Paper deleted', { action: { label: 'Undo', run: () => setPapers(l => [old, ...l]) } });
+        }}
+      />
       <FolderPicker open={moving} onClose={() => setMoving(false)} title="Move to a folder" description={shortFile(e.title, 60)}
         folders={folders} counts={counts} value={f}
         onAdd={name => { const nf: Folder = { id: uid(), name, created: Date.now() }; setFolders(l => [...l, nf].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))); return nf.id; }}

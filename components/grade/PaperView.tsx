@@ -73,7 +73,7 @@ export default function PaperView({ e, p, onChange, onDelete, onClose }: { e: Gr
       </div>
       {left === 0 && <p className="pv-done"><Ico n="check" s={18} />{filter === 'check' ? 'All checked.' : 'Nothing left wrong.'}</p>}
 
-      <div className="pv-list" style={{ '--n': most } as React.CSSProperties}>
+      <div className="pv-list" data-single={shown.length <= 8 || undefined} style={{ '--n': most, '--rows': Math.ceil(shown.length / 2) } as React.CSSProperties}>
         {shown.map(({ a, k, got, fixed, v }) => {
           const q = qs[a.q - 1];
           return (

@@ -5,6 +5,8 @@
 import { useMemo, useState } from 'react';
 import Ico from '@/components/icons';
 import Panel from './Panel';
+import SelectField, { SelectOption } from './SelectField';
+import { SwipeDeleteRow } from './SwipeDelete';
 import { examStats, GradeExam, Paper, passPctOf, sheetKey, sheetQuestions } from '@/lib/omr/store';
 
 type Sort = 'name' | 'high' | 'low';
@@ -43,12 +45,18 @@ function ScoreStrip({ rows, total, mark, avg, open }: { rows: Row[]; total: numb
   );
 }
 
-export default function ResultsTab({ e, set, papers, open }: { e: GradeExam; set: (f: (e: GradeExam) => GradeExam) => void; papers: Paper[]; open: (id: string) => void }) {
+export default function ResultsTab({ e, set, papers, open, onDelete }: { e: GradeExam; set: (f: (e: GradeExam) => GradeExam) => void; papers: Paper[]; open: (id: string) => void; onDelete?: (p: Paper) => void }) {
   const [sort, setSort] = useState<Sort>('name');
   const [show, setShow] = useState<Show>('all');
   const [allItems, setAllItems] = useState(false);
   const [page, setPage] = useState(0);
+  const [swipedId, setSwipedId] = useState<string | null>(null);
   const st = useMemo(() => examStats(e, papers), [e, papers]);
+  const sortOptions = useMemo<SelectOption<Sort>[]>(() => (
+    st.total > 0
+      ? [{ value: 'name', label: 'A to Z' }, { value: 'high', label: 'Highest first' }, { value: 'low', label: 'Lowest first' }]
+      : [{ value: 'name', label: 'A to Z' }]
+  ), [st.total]);
   const pct = passPctOf(e);
   const setPct = (v: number) => set(x => ({ ...x, passPct: Math.max(5, Math.min(100, Math.round(v))), updated: Date.now() }));
   const byName = (a: { p: Paper }, b: { p: Paper }) => (a.p.name || '~').localeCompare(b.p.name || '~');
@@ -114,14 +122,7 @@ export default function ResultsTab({ e, set, papers, open }: { e: GradeExam; set
               </div>
             )}
             <div className="r-bar-end">
-              <label className="r-sort">
-                <select aria-label="Order" value={sort} onChange={ev => { setSort(ev.target.value as Sort); setPage(0); }}>
-                  <option value="name">A to Z</option>
-                  {st.total > 0 && <option value="high">Highest first</option>}
-                  {st.total > 0 && <option value="low">Lowest first</option>}
-                </select>
-                <Ico n="chevronDown" s={15} />
-              </label>
+              <SelectField className="r-sort" label="Order" value={sort} options={sortOptions} onChange={v => { setSort(v); setPage(0); }} />
               <button className="btn sm" onClick={csv}><Ico n="download" s={17} />CSV</button>
             </div>
           </div>
@@ -129,8 +130,8 @@ export default function ResultsTab({ e, set, papers, open }: { e: GradeExam; set
             {!shown.length && <p className="r-none">{show === 'passed' ? 'Nobody passed yet.' : 'Nobody failed.'}</p>}
             {onPage.map(r => {
               const pass = r.verdict === 'pass';
-              return (
-                <button key={r.p.id} className="r-row" role="listitem" onClick={() => open(r.p.id)}>
+              const row = (
+                <button key={r.p.id} className="r-row" role={onDelete ? undefined : 'listitem'} onClick={() => open(r.p.id)}>
                   <span className="r-name">{r.p.name || <span className="faint">No name</span>}</span>
                   <span className="r-score"><b>{r.score}</b><span className="faint"> / {r.total}</span></span>
                   {r.total > 0 ? (
@@ -142,6 +143,11 @@ export default function ResultsTab({ e, set, papers, open }: { e: GradeExam; set
                   <Ico n="chevron" s={16} className="r-go" />
                 </button>
               );
+              return onDelete ? (
+                <SwipeDeleteRow key={r.p.id} id={r.p.id} role="listitem" bg="var(--surface-page)" openId={swipedId} onOpenChange={setSwipedId} onDelete={() => onDelete(r.p)}>
+                  {row}
+                </SwipeDeleteRow>
+              ) : row;
             })}
           </div>
           {pages > 1 && (

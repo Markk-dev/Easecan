@@ -112,7 +112,8 @@ export function sheetLayout(spec: SheetSpec): SheetLayout {
 
   // bottom band
   const yB = h - M - s; mk(5, M, yB); mk(6, (w - s) / 2, yB); mk(7, w - M - s, yB);
-  texts.push({ x: M + s + 2.2, y: yB + s - 0.8, t: 'Easecan', size: 1.6 * k, weight: 600, fill: '#666' });
+  texts.push({ x: M + s + 2.2, y: yB + s - 2.1 * k, t: 'EaseScan', size: 1.6 * k, weight: 600, fill: '#666' });
+  texts.push({ x: M + s + 2.2, y: yB + s - 0.5 * k, t: 'codebymark', size: 1.25 * k, fill: '#888' });
   if (spec.code) texts.push({ x: w - M - s - 2.2, y: yB + s - 0.8, t: spec.code, size: 1.6 * k, anchor: 'end', fill: '#666' });
 
   // answers: pick the column count that gives the biggest bubbles

@@ -63,7 +63,10 @@ function SiteNav({ at }: { at: string }) {
   return (
     <header className="lp-nav" data-scrolled={scrolled || menu} ref={bar}>
       <div className="wrap lp-nav-in">
-        <Link href="/" className="brand" aria-label="Easecan home"><Logo h={26} /></Link>
+        <Link href="/" className="brand" aria-label={at === '/' ? 'Easecan home' : 'Back to Easecan'}>
+          {at !== '/' && <Ico n="left" s={19} className="brand-back" />}
+          <Logo h={26} />
+        </Link>
         <nav className="lp-links" aria-label="Site">{SITE_LINKS.map((l, i) => link(l, i, 'lp-nl'))}</nav>
         <div className="lp-nav-end">
           <Link href="/grade/" className="lb clay sm">Grade a test</Link>
@@ -84,26 +87,40 @@ const APP_LINKS: { href: string; label: string; icon: IcoName; on: (p: string) =
 
 /** App navigation; on the site's pages, the site's header. On a tablet or computer: the logo on the left, an open exam's
     sections in the middle (#nav-sections, filled by the exam page), the app's two pages on the right. On a phone the pages, or
-    the exam's sections, sit in a dock at the bottom, in thumb reach. */
+    the exam's sections, sit in a dock at the bottom, and the Easecan brand acts as a back button to the parent screen. */
 export default function Nav() {
   const path = usePathname() || '/';
   const cur = path === '/index.html' ? '/' : path.endsWith('/') ? path : path + '/';
+  const [phone, setPhone] = useState(false);
+  useEffect(() => {
+    const m = window.matchMedia('(max-width: 720px)'); const on = () => setPhone(m.matches);
+    on(); m.addEventListener('change', on); return () => m.removeEventListener('change', on);
+  }, []);
   if (SITE.includes(cur)) return <SiteNav at={cur} />;
   if (cur.startsWith('/grade/link/')) {
     return (
       <nav className="nav app-nav" aria-label="Main">
         <div className="nav-in">
-          <Link href="/grade/" className="brand" aria-label="Easecan"><Logo h={24} /></Link>
+          <Link href="/grade/" className="brand" aria-label={phone ? 'Back to Exams' : 'Easecan'}>
+            <Ico n="left" s={19} className="brand-back" />
+            <Logo h={24} />
+          </Link>
           <div id="nav-sections" className="nav-sections" />
         </div>
       </nav>
     );
   }
+  const parentHref = cur.startsWith('/grade/exam/') || cur.startsWith('/grade/records/') ? '/grade/' : '/';
+  const brandHref = phone ? parentHref : '/';
+  const brandLabel = phone ? (parentHref === '/grade/' ? 'Back to Exams' : 'Back') : 'Easecan home';
   return (
     <>
       <nav className="nav app-nav" aria-label="Main">
         <div className="nav-in">
-          <Link href="/" className="brand" aria-label="Easecan home"><Logo h={24} /></Link>
+          <Link href={brandHref} className="brand" aria-label={brandLabel}>
+            <Ico n="left" s={19} className="brand-back" />
+            <Logo h={24} />
+          </Link>
           <div id="nav-sections" className="nav-sections" />
           <div className="nav-links">
             {APP_LINKS.map((l, i) => <Link key={l.href} href={l.href} className="nav-link" aria-current={l.on(cur) ? 'page' : undefined}><span>{l.label}<Ink i={i + 1} /></span></Link>)}

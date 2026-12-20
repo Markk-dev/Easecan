@@ -1,16 +1,18 @@
 'use client';
 /* Scanning: the camera (Scanner.tsx) or photos, and on a laptop the card that links a phone. */
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Ico from '@/components/icons';
 import { GradeExam, layoutOf, Paper, paperVerdict, scorePaper, uid } from '@/lib/omr/store';
 import type { ScanResult } from '@/lib/omr/scan';
 import { PAPERS } from '@/lib/omr/sheet';
-import { showCode, type HostSync } from '@/lib/omr/sync';
+import type { HostSync } from '@/lib/omr/sync';
 import { toast } from '@/lib/toast';
+import CodeSlots from './CodeSlots';
 import { usePhone } from './Panel';
 import QrCode from './QrCode';
 import { makeReader, Reader } from './reader';
 import Scanner, { Saved } from './Scanner';
+import { SwipeDeleteRow } from './SwipeDelete';
 
 async function decodeBitmap(f: File): Promise<ImageBitmap> {
   try {
@@ -24,12 +26,13 @@ const linkHost = () => (typeof window === 'undefined' ? '' : window.location.hos
 const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 export default function ScanTab({
-  e, papers, setPapers, review, toResults, sync, onSaved, onRemoved, hidePair, mode = 'local',
+  e, papers, setPapers, review, onDelete, toResults, sync, onSaved, onRemoved, hidePair, mode = 'local',
 }: {
   e: GradeExam;
   papers: Paper[];
   setPapers: (f: (p: Paper[]) => Paper[]) => void;
   review?: (id: string) => void;
+  onDelete?: (p: Paper) => void;
   toResults?: () => void;
   sync?: HostSync;
   onSaved?: (p: Paper) => void;
@@ -42,6 +45,7 @@ export default function ScanTab({
   const [showPhonePair, setShowPhonePair] = useState(false);
   const [how, setHow] = useState<'qr' | 'code'>('qr'); // the phone link: its QR code or the code to type
   const [copied, setCopied] = useState(false);
+  const [swipedId, setSwipedId] = useState<string | null>(null);
   const [on, setOn] = useState(false);
   const [busyFiles, setBusyFiles] = useState(0);
   const [reader, setReader] = useState<Reader | null>(null);
@@ -175,14 +179,7 @@ export default function ScanTab({
                   <div className="sc-swap">
                     <div className="sc-face sc-face-qr" data-on={how === 'qr'} aria-hidden={how !== 'qr'}><QrCode value={sync.url!} /></div>
                     <div className="sc-face sc-face-code" data-on={how === 'code'} aria-hidden={how !== 'code'}>
-                      <div className="sc-otp" role="img" aria-label={`Code ${showCode(sync.code!)}`}>
-                        {sync.code!.split('').map((d, i) => (
-                          <Fragment key={i}>
-                            {i === 3 && <span className="sc-otp-sep" aria-hidden />}
-                            <span className="sc-otp-slot" style={{ '--i': i } as React.CSSProperties}>{d}</span>
-                          </Fragment>
-                        ))}
-                      </div>
+                      <CodeSlots value={sync.code!} />
                       <span className="sc-host">{linkHost()}/grade/link</span>
                     </div>
                   </div>
@@ -279,8 +276,8 @@ export default function ScanTab({
               const s = scorePaper(e, p.answers, p.overrides);
               const pass = paperVerdict(e, p.answers, p.overrides) !== 'fail';
               const pct = s.total ? Math.round((100 * s.score) / s.total) : 0;
-              return (
-                <button key={p.id} type="button" className="sc-rec-row" onClick={() => review?.(p.id)}>
+              const row = (
+                <button type="button" className="sc-rec-row" onClick={() => review?.(p.id)}>
                   <div className="score-ring sm" data-pass={pass} style={{ '--p': pct } as React.CSSProperties}>{s.total ? s.score : <Ico n="check" s={16} />}</div>
                   <div className="sc-rec-info">
                     <b>{p.name || 'Scanned paper'}</b>
@@ -290,6 +287,11 @@ export default function ScanTab({
                   <Ico n="chevron" s={16} className="r-go" />
                 </button>
               );
+              return onDelete ? (
+                <SwipeDeleteRow key={p.id} id={p.id} bg="var(--surface-page)" openId={swipedId} onOpenChange={setSwipedId} onDelete={() => onDelete(p)}>
+                  {row}
+                </SwipeDeleteRow>
+              ) : <div key={p.id}>{row}</div>;
             })}
           </div>
         </section>

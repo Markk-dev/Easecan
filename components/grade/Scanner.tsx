@@ -612,8 +612,8 @@ export default function Scanner({ e, reader, linked, count, save, finish, undo, 
   );
 }
 
-/** a paper lands in the island: the island dips and rises (components/grade/motion.ts) and a few sparks fly out. Only
-    small transforms: anything big drawn over the live camera (the rings and light that ran out here) stutters on a phone */
+/** a paper lands in the island like a drop in water: the island dips and rises, fine rings run out on the GPU
+    compositor via waapi.animate (components/grade/motion.ts), followed by two light waves and a few sparks */
 function Burst({ island }: { island: React.RefObject<HTMLDivElement | null> }) {
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -623,12 +623,14 @@ function Burst({ island }: { island: React.RefObject<HTMLDivElement | null> }) {
       // the Anime.js editor, in development only, on ?editor: loaded before the timeline so it sees it
       if (process.env.NODE_ENV === 'development' && new URLSearchParams(location.search).has('editor')) await import('@animatorkit/editor').catch(() => null);
       const { paperLands } = await import('./motion'); if (dead) return;
-      tl = paperLands(isl);
+      tl = paperLands(isl, el.querySelectorAll<HTMLElement>('.isl-ring'));
     })();
     return () => { dead = true; tl?.revert(); };
   }, [island]);
   return (
     <div ref={root} className="isl-burst" aria-hidden>
+      <i className="isl-ring" /><i className="isl-ring" /><i className="isl-ring" />
+      <i className="isl-wave cam-wave" /><i className="isl-wave two cam-wave" />
       {Array.from({ length: 12 }, (_, i) => <b key={i} style={{ '--a': `${8 + i * 15}deg`, '--d': `${64 + ((i * 37) % 46)}px`, '--w': `${(i * 53) % 180}ms` } as React.CSSProperties} />)}
     </div>
   );

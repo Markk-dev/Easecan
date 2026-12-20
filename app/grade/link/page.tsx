@@ -5,8 +5,10 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import Ico from '@/components/icons';
+import CodeSlots from '@/components/grade/CodeSlots';
 import ScanTab from '@/components/grade/ScanTab';
 import LeaveGuard from '@/components/grade/LeaveGuard';
+import { DeletePaperConfirm, SwipeDeleteRow, useCompact } from '@/components/grade/SwipeDelete';
 import { Paper } from '@/lib/omr/store';
 import { parseLinkHash, PhonePaper, showCode, usePhoneSync } from '@/lib/omr/sync';
 
@@ -14,7 +16,10 @@ const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: 'numeric
 
 function LinkedScanner({ peerId, token }: { peerId: string; token: string }) {
   const sync = usePhoneSync(peerId, token);
+  const compact = useCompact();
   const [papers, setPapers] = useState<Paper[]>([]);
+  const [swipedId, setSwipedId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<PhonePaper | null>(null);
   // the laptop's list is the truth: a paper deleted there leaves this phone too
   // (only a paper that was on the list and has left it: one still on its way, or held while its name is typed, stays)
   const ids = sync.papers.map(p => p.id).join(',');
@@ -77,7 +82,22 @@ function LinkedScanner({ peerId, token }: { peerId: string; token: string }) {
             {sync.error && <p className="sc-link-warn"><Ico n="warn" s={15} />{sync.error}</p>}
             {sync.papers.length > 0 && (
               <ul className="lnk-list">
-                {sync.papers.map(p => <PaperRow key={p.id} p={p} onRemove={() => sync.removePaper(p.id)} />)}
+                {sync.papers.map(p => (
+                  <SwipeDeleteRow key={p.id} id={p.id} as="li" bg="#fffdf8" openId={swipedId} onOpenChange={setSwipedId} onDelete={() => setDeleting(p)}>
+                    <div className="lnk-row-in">
+                      <span className="lnk-item-score">{p.total ? `${p.score} / ${p.total}` : 'Saved'}</span>
+                      <span className="lnk-item-meta">{p.name || clock(p.at)}{p.flags ? ` · ${p.flags} to check` : ''}</span>
+                      <span className="lnk-item-state" data-acked={p.synced || undefined}>{p.synced ? <><Ico n="check" s={14} />On laptop</> : 'Sending…'}</span>
+                      {compact ? (
+                        <Ico n="chevron" s={16} className="r-go" />
+                      ) : (
+                        <button type="button" className="lnk-del" aria-label="Delete paper" onClick={() => setDeleting(p)}>
+                          <Ico n="trash" s={16} />
+                        </button>
+                      )}
+                    </div>
+                  </SwipeDeleteRow>
+                ))}
               </ul>
             )}
           </section>
@@ -106,37 +126,27 @@ function LinkedScanner({ peerId, token }: { peerId: string; token: string }) {
               <button type="button" className="btn primary" onClick={sync.retry}><Ico n="refresh" s={17} />Try again</button>
             )}
             {(sync.state === 'error' || sync.state === 'closed' || sync.state === 'asking') && (
-              <button type="button" className="btn ghost" onClick={() => { history.replaceState(null, '', location.pathname); dispatchEvent(new HashChangeEvent('hashchange')); }}>Type another code</button>
+              <button type="button" className="btn" onClick={() => { history.replaceState(null, '', location.pathname); dispatchEvent(new HashChangeEvent('hashchange')); }}>Enter code</button>
             )}
           </div>
         </div>
       )}
+      <DeletePaperConfirm
+        open={!!deleting}
+        summary={deleting ? `${deleting.name || `Scanned at ${clock(deleting.at)}`}${deleting.total ? ` · ${deleting.score} of ${deleting.total}` : ''}` : undefined}
+        body="This removes the graded paper from your laptop. You can scan the sheet again if you need it back."
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => { if (deleting) { sync.removePaper(deleting.id); setDeleting(null); } }}
+      />
       <LeaveGuard active={sync.state === 'linked'} title="Disconnect from the laptop?" leave="Disconnect and leave"
         body="Leaving the scanner cuts the link to your laptop. Papers already sent stay on the laptop." onLeave={sync.disconnect} />
     </div>
   );
 }
 
-/** one paper in the phone's list; delete asks once more on the same button */
-function PaperRow({ p, onRemove }: { p: PhonePaper; onRemove: () => void }) {
-  const [sure, setSure] = useState(false);
-  useEffect(() => { if (!sure) return; const t = setTimeout(() => setSure(false), 3000); return () => clearTimeout(t); }, [sure]);
-  return (
-    <li>
-      <span className="lnk-item-score">{p.total ? `${p.score} / ${p.total}` : 'Saved'}</span>
-      <span className="lnk-item-meta">{p.name || clock(p.at)}{p.flags ? ` · ${p.flags} to check` : ''}</span>
-      <span className="lnk-item-state" data-acked={p.synced || undefined}>{p.synced ? <><Ico n="check" s={14} />On laptop</> : 'Sending…'}</span>
-      <button type="button" className="lnk-del" data-sure={sure || undefined} aria-label={sure ? 'Tap again to delete' : 'Delete paper'} onClick={() => (sure ? onRemove() : setSure(true))}>
-        {sure ? 'Delete' : <Ico n="trash" s={16} />}
-      </button>
-    </li>
-  );
-}
-
 /** no link in the address: type the six digits the laptop shows */
 function CodeEntry() {
   const [code, setCode] = useState('');
-  const input = useRef<HTMLInputElement>(null);
   const go = (c: string) => { if (/^\d{6}$/.test(c)) location.hash = `ec-${c}`; };
   return (
     <div className="wrap g-page lnk-page">
@@ -144,12 +154,10 @@ function CodeEntry() {
         <Ico n="phone" s={30} />
         <b>Link this phone to your laptop</b>
         <p>Type the six-digit code from the Scan tab on your laptop, or scan its QR code with your camera.</p>
-        <input ref={input} className="lnk-pin" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={7} aria-label="Six-digit code" placeholder="000 000"
-          value={code.length > 3 ? `${code.slice(0, 3)} ${code.slice(3)}` : code} autoFocus
-          onChange={ev => { const c = ev.target.value.replace(/\D/g, '').slice(0, 6); setCode(c); if (c.length === 6) go(c); }} />
+        <CodeSlots value={code} autoFocus onChange={c => { setCode(c); if (c.length === 6) go(c); }} />
         <div className="lnk-acts">
           <button type="submit" className="btn primary" disabled={code.length !== 6}>Link</button>
-          <Link href="/grade/" className="btn ghost">Open Easecan</Link>
+          <Link href="/grade/" className="btn">Exams</Link>
         </div>
       </form>
     </div>
