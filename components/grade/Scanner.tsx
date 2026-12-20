@@ -47,8 +47,8 @@ const READ_SIDE = 3840;   // the long side of the frame read in full
 const GLIDE_MS = 45;      // how softly the outline glides to where the paper is
 const CAMERA_MS = 50;     // a picture is about this old when the page gets it
 const AHEAD_MS = 240;     // the outline leads a moving paper by this much at most
-const FREEZE_MS = 180;    // the picture stands still this long before the sheet flies
-const FLY_MS = 460;
+const FREEZE_MS = 320;    // the picture stands still this long before the sheet flies
+const FLY_MS = 980;       // slow enough to follow the paper into the island
 const SOUND_KEY = 'easecan.sound';
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
@@ -137,9 +137,10 @@ const FIND = 'Point at a sheet', FIT = 'Fit the whole sheet in', NEXT = 'Show th
 /** the paper just saved, and what became of it since: where it lies (box; null once it moved) and whether it left the view */
 type Last = { read: ScanResult; box: Box | null; left: boolean };
 
-export default function Scanner({ e, reader, linked, count, save, rename, undo, review, onClose }: {
+export default function Scanner({ e, reader, linked, count, save, finish, undo, review, onClose }: {
   e: GradeExam; reader: Reader; linked: boolean; count: number;
-  save: (r: ScanResult) => Saved; rename: (id: string, name: string) => void; undo: (id: string) => void; review?: (id: string) => void; onClose: () => void;
+  /** save: keep a read (a linked phone holds it, unsent); finish: the teacher moved on, with the name typed for it (or '') */
+  save: (r: ScanResult) => Saved; finish: (id: string, name: string) => void; undo: (id: string) => void; review?: (id: string) => void; onClose: () => void;
 }) {
   const [phase, setPhase] = useState<Phase>('start');
   const [hint, setHint] = useState('Starting the camera');
@@ -153,7 +154,7 @@ export default function Scanner({ e, reader, linked, count, save, rename, undo, 
   const [sound, setSound] = useState(true);
   const video = useRef<HTMLVideoElement>(null); const stage = useRef<HTMLDivElement>(null); const flash = useRef<HTMLElement>(null);
   const guides = useRef<HTMLDivElement>(null); const island = useRef<HTMLDivElement>(null); const thumb = useRef<HTMLCanvasElement>(null);
-  const written = useRef<HTMLCanvasElement>(null); const nameBox = useRef<HTMLInputElement>(null);
+  const nameBox = useRef<HTMLInputElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const photo = useRef<{ ic: Shooter; scale: number; off: boolean } | null>(null); const torchOn = useRef(false); const soundOn = useRef(true);
   const edgePath = useRef<SVGPathElement>(null); const markPath = useRef<SVGPathElement>(null);
@@ -358,12 +359,15 @@ export default function Scanner({ e, reader, linked, count, save, rename, undo, 
   const receiveRef = useRef(receive); receiveRef.current = receive;
 
   const next = (keepName = true) => {
-    if (keepName && got && name.trim() && name.trim() !== got.paper.name) rename(got.paper.id, name.trim());
+    if (keepName && got) finish(got.paper.id, name.trim()); // a linked phone sends the paper now, with its name
     const l = last.current; waiting.current = l && { ...l, checked: l.left || !l.box ? 0 : performance.now() };
     const t = thumb.current; if (t) { t.getAnimations().forEach(a => a.cancel()); t.style.opacity = '0'; }
     nameBox.current?.blur(); setGot(null); setPartial(null); setNaming(false); setName(''); setSteady(false); setAgain(false);
     setHint(NEXT); go('find');
   };
+
+  /** closing with a paper still open keeps the name typed so far (and sends a held paper) */
+  const close = () => { if (got) finish(got.paper.id, name.trim()); onClose(); };
 
   // Look for a sheet, follow it, and read it as soon as it is held still. Looking and reading happen side by side, in two
   // workers, so the outline keeps following the paper while a frame is being read.
@@ -483,15 +487,6 @@ export default function Scanner({ e, reader, linked, count, save, rename, undo, 
     return () => { alive = false; small.width = small.height = 0; full.width = full.height = 0; };
   }, [go, look, placeGuides, reader]);
 
-  // the name as the student wrote it, beside the field to type it in
-  const strip = got ? last.current?.read.strip : undefined;
-  useEffect(() => {
-    const c = written.current; if (!naming || !c || !strip) return;
-    c.width = strip.w; c.height = strip.h; const g = c.getContext('2d')!; const im = g.createImageData(strip.w, strip.h);
-    let lo = 255, hi = 0; strip.d.forEach((v, i) => { if (i % 5 === 0) { if (v < lo) lo = v; if (v > hi) hi = v; } }); const r = Math.max(30, hi - lo);
-    strip.d.forEach((v, i) => { const k = Math.max(0, Math.min(1, (v - lo) / r)); im.data.set([31 + 224 * k, 30 + 223 * k, 29 + 219 * k, 255], i * 4); });
-    g.putImageData(im, 0, 0);
-  }, [naming, strip]);
   useEffect(() => { if (naming) nameBox.current?.focus({ preventScroll: true }); }, [naming]);
 
   const light = () => { const on = !torch; stream.current?.getVideoTracks()[0]?.applyConstraints({ advanced: [{ torch: on } as MediaTrackConstraintSet] }).catch(() => {}); setTorch(on); torchOn.current = on; };
@@ -500,11 +495,14 @@ export default function Scanner({ e, reader, linked, count, save, rename, undo, 
   const pass = s ? !s.total || s.score >= passMark(e, s.total) : true;
   const names = useMemo(() => rosterNames(e), [e]);
   const typed = name.trim().toLowerCase(); const picks = naming && typed ? names.filter(n => n.toLowerCase().includes(typed) && n.toLowerCase() !== typed).slice(0, 3) : [];
-  const under = !s ? '' : [!s.total ? 'No answer key yet' : linked ? 'Sent to laptop' : 'Saved', s.flags ? `${s.flags} to check` : got?.note === 'maybe' ? 'same answers as another' : ''].filter(Boolean).join(' · ');
-  const said = s && <><b>{s.total ? `${s.score} of ${s.total}` : 'Saved'}</b><span>{under}</span></>;
+  // the score is in the ring; beside it, the verdict, then what Next does with the paper
+  const under = !s ? '' : [!s.total ? 'No answer key yet' : linked ? 'Send to laptop' : 'Saved', s.flags ? `${s.flags} to check` : got?.note === 'maybe' ? 'same answers as another' : ''].filter(Boolean).join(' · ');
+  const said = s && <><b>{s.total ? (pass ? 'Passed' : 'Failed') : 'Saved'}</b><span>{under}</span></>;
 
   return (
     <div className="cam" role="dialog" aria-label="Scanner" data-phase={phase}>
+      {/* a thin frame round the whole view; the island and the buttons sit inside it */}
+      <i className="cam-frame" data-steady={steady || undefined} aria-hidden />
       <div ref={stage} className="cam-stage">
         <video ref={video} playsInline muted autoPlay />
         <div ref={guides} className="cam-guides" data-found="false" data-steady={steady || undefined} aria-hidden>
@@ -521,7 +519,7 @@ export default function Scanner({ e, reader, linked, count, save, rename, undo, 
             <div className="isl-row">
               <div className="score-ring" data-pass={pass} style={{ '--p': s.total ? Math.round((100 * s.score) / s.total) : 100 } as React.CSSProperties}>{s.total ? s.score : <Ico n="check" s={15} />}</div>
               {review && !linked
-                ? <button type="button" className="isl-txt" aria-label={`${s.score} of ${s.total}. Review this paper`} onClick={() => { onClose(); review(got.paper.id); }}>{said}</button>
+                ? <button type="button" className="isl-txt" aria-label={`${s.score} of ${s.total}. Review this paper`} onClick={() => { close(); review(got.paper.id); }}>{said}</button>
                 : <div className="isl-txt">{said}</div>}
               {!naming && <button type="button" className="isl-btn" aria-expanded={false} onClick={() => setNaming(true)}>Add name</button>}
               <button type="submit" className="isl-btn go" autoFocus>Next</button>
@@ -529,7 +527,6 @@ export default function Scanner({ e, reader, linked, count, save, rename, undo, 
             <div className="isl-more" data-open={naming || undefined}><div>
               {naming && (
                 <div className="isl-name">
-                  {strip && <canvas ref={written} role="img" aria-label="The name as written on the sheet" />}
                   <input ref={nameBox} value={name} onChange={ev => setName(ev.target.value)} placeholder="Student’s name" aria-label="Student’s name" maxLength={60} autoComplete="off" autoCapitalize="words" enterKeyHint="next" />
                   {picks.length > 0 && <div className="isl-picks">{picks.map(n => <button key={n} type="button" onClick={() => { setName(n); nameBox.current?.focus(); }}>{n}</button>)}</div>}
                 </div>
@@ -554,7 +551,7 @@ export default function Scanner({ e, reader, linked, count, save, rename, undo, 
       </div>
 
       <div className="cam-bot">
-        <button type="button" className="cam-btn cam-x" onClick={onClose} aria-label="Close scanner"><Ico n="x" s={20} /></button>
+        <button type="button" className="cam-btn cam-x" onClick={close} aria-label="Close scanner"><Ico n="x" s={20} /></button>
         <span className="cam-count">{count} {linked ? 'sent' : 'scanned'}</span>
         <button type="button" className="cam-btn" aria-pressed={sound} aria-label={sound ? 'Turn the sound off' : 'Turn the sound on'} onClick={mute}><Ico n={sound ? 'sound' : 'soundOff'} s={21} /></button>
         {torch !== null && <button type="button" className="cam-btn cam-light" aria-pressed={torch} aria-label={torch ? 'Turn the light off' : 'Turn the light on'} onClick={light}><Ico n={torch ? 'flash' : 'flashOff'} s={21} /></button>}
@@ -568,7 +565,7 @@ function Burst() {
   return (
     <div className="isl-burst" aria-hidden>
       <i className="isl-wave" /><i className="isl-wave two" />
-      {Array.from({ length: 12 }, (_, i) => <b key={i} style={{ '--a': `${8 + i * 15}deg`, '--d': `${64 + ((i * 37) % 46)}px`, '--w': `${(i * 53) % 70}ms` } as React.CSSProperties} />)}
+      {Array.from({ length: 12 }, (_, i) => <b key={i} style={{ '--a': `${8 + i * 15}deg`, '--d': `${64 + ((i * 37) % 46)}px`, '--w': `${(i * 53) % 180}ms` } as React.CSSProperties} />)}
     </div>
   );
 }

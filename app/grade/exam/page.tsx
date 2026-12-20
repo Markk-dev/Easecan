@@ -16,6 +16,7 @@ import ScanTab from '@/components/grade/ScanTab';
 import ResultsTab from '@/components/grade/ResultsTab';
 import PaperView from '@/components/grade/PaperView';
 import { FolderPicker, folderName, inFolder } from '@/components/grade/Folders';
+import LeaveGuard from '@/components/grade/LeaveGuard';
 
 type Tab = 'key' | 'sheet' | 'scan' | 'results';
 const TABS: { id: Tab; label: string; short: string; icon: IcoName }[] = [
@@ -143,6 +144,9 @@ function ExamPage() {
         folders={folders} counts={counts} value={f}
         onAdd={name => { const nf: Folder = { id: uid(), name, created: Date.now() }; setFolders(l => [...l, nf].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))); return nf.id; }}
         onPick={fid => { set(x => ({ ...x, folder: fid || undefined, updated: Date.now() })); setMoving(false); }} />
+      {/* the phone link lives on this page: leaving it (not moving between its tabs) cuts the link, so it asks first */}
+      <LeaveGuard active={sync.state === 'connected'} title="Disconnect the phone?" leave="Disconnect and leave"
+        body={`Leaving this exam cuts the link with ${sync.device || 'the phone'}. Papers already scanned stay saved here.`} onLeave={sync.stop} />
     </div>
   );
 }

@@ -33,6 +33,24 @@ export default function Records() {
   const [picking, setPicking] = useState(false);
   const [keeping, setKeeping] = useState(false);
   const file = useRef<HTMLInputElement>(null);
+  // the exam names follow the page down: the header row is moved to sit just under the top bar while the table passes
+  // under it, and stops before the class average (see .rec-table in grade.css)
+  const table = useRef<HTMLTableElement>(null);
+  useEffect(() => {
+    let raf = 0;
+    const place = () => {
+      raf = 0; const t = table.current; if (!t) return;
+      const head = t.tHead, foot = t.tFoot; if (!head) return;
+      const bar = document.querySelector('.nav')?.getBoundingClientRect().bottom ?? 0;
+      const box = t.getBoundingClientRect(); const room = box.height - head.offsetHeight - (foot?.offsetHeight ?? 0);
+      const lift = Math.max(0, Math.min(room, bar - box.top));
+      t.style.setProperty('--lift', `${lift}px`); t.toggleAttribute('data-lifted', lift > 0);
+    };
+    const ask = () => { if (!raf) raf = requestAnimationFrame(place); };
+    ask(); window.addEventListener('scroll', ask, { passive: true }); window.addEventListener('resize', ask);
+    const ro = new ResizeObserver(ask); if (table.current) ro.observe(table.current);
+    return () => { cancelAnimationFrame(raf); window.removeEventListener('scroll', ask); window.removeEventListener('resize', ask); ro.disconnect(); };
+  });
 
   useEffect(() => { const v = localStorage.getItem('grade:view'); if (v !== null) setView(v); }, []);
   useEffect(() => {
@@ -151,7 +169,7 @@ export default function Records() {
             <div className="g-empty"><Ico n="users" s={30} /><p>Students show here once papers are scanned.</p></div>
           ) : (
             <div className="rec-scroll">
-              <table className="rec-table" data-few={rec.cols.length < 4 || undefined}>
+              <table ref={table} className="rec-table" data-few={rec.cols.length < 4 || undefined}>
                 <thead>
                   <tr>
                     <th scope="col" className="rec-who">Student</th>

@@ -63,30 +63,44 @@ export default function ScanTab({
   }, [hidePair, sync]);
 
   const papersNow = useRef(papers); papersNow.current = papers;
+  /** On a linked phone a paper from the camera is held here until the teacher moves on (Next, or closing the camera), and
+      only then sent, with the name typed for it: the laptop never gets a paper whose name is still being typed. */
+  const held = useRef(new Map<string, Paper>());
   /** keep a read: saved here (and sent to the laptop from a linked phone). From the camera the warnings go back to the
       scanner's island; from photos they are toasts. */
-  const save = useCallback((r: ScanResult, source: Paper['source']): Saved => {
+  const save = useCallback((r: ScanResult, source: Paper['source'], hold = false): Saved => {
     const curExam = eRef.current;
     const p: Paper = { id: uid(), at: Date.now(), studentId: '', name: '', answers: r.answers, overrides: {}, source, ...scorePaper(curExam, r.answers, {}) };
     // sheets carry no student ID, so a sheet scanned twice shows up as the very same answers
     const marks = (a: ScanResult['answers']) => a.map(x => x.marked.join('')).join('|');
     const same = papersNow.current.find(x => marks(x.answers) === marks(r.answers) && r.answers.some(a => a.marked.length)) || null;
     setPapers(list => [p, ...list]);
-    onSavedRef.current?.(p);
+    if (hold) held.current.set(p.id, p); else onSavedRef.current?.(p);
     if (source === 'photo') {
       if (same) toast('Same answers as a paper already scanned', { kind: 'warn', body: `${same.name || 'An earlier paper'} has the very same marks.`, action: { label: 'Undo', run: () => remove(p.id) } });
       else if (r.detectedPaper && r.detectedPaper !== curExam.paper) toast.info(`Matched ${PAPERS[r.detectedPaper].label} sheet`, 'Read with the layout it was printed on.');
     }
     return { paper: p, dup: same };
   }, [setPapers]); // eslint-disable-line react-hooks/exhaustive-deps
-  const remove = useCallback((id: string) => { setPapers(l => l.filter(x => x.id !== id)); onRemovedRef.current?.(id); }, [setPapers]);
-  const camSave = useCallback((r: ScanResult) => save(r, 'camera'), [save]);
-  /** the name typed in the scanner; a linked phone sends the paper again with it */
-  const rename = useCallback((id: string, name: string) => {
-    const p = papersNow.current.find(x => x.id === id); if (!p) return;
-    setPapers(list => list.map(x => (x.id === id ? { ...x, name } : x))); onSavedRef.current?.({ ...p, name });
+  const remove = useCallback((id: string) => {
+    setPapers(l => l.filter(x => x.id !== id));
+    if (held.current.delete(id)) return; // never sent: nothing to take back on the laptop
+    onRemovedRef.current?.(id);
   }, [setPapers]);
-  const closeCam = useCallback(() => setOn(false), []);
+  const camSave = useCallback((r: ScanResult) => save(r, 'camera', linkedMode), [save, linkedMode]);
+  /** The teacher is done with a paper (Next): the name typed for it is kept, and a paper held on a linked phone is sent
+      now, with that name. A paper already sent (a photo) is sent again with its name. */
+  const finish = useCallback((id: string, name: string) => {
+    const was = held.current.get(id); held.current.delete(id);
+    const p = was || papersNow.current.find(x => x.id === id); if (!p) return;
+    const named = name ? { ...p, name } : p;
+    if (name) setPapers(list => list.map(x => (x.id === id ? { ...x, name } : x)));
+    if (was || name) onSavedRef.current?.(named);
+  }, [setPapers]);
+  /** anything still held goes out as it is: closing the camera, or leaving the page, never loses a paper */
+  const sendHeld = useCallback(() => { for (const id of [...held.current.keys()]) finish(id, ''); }, [finish]);
+  useEffect(() => sendHeld, [sendHeld]);
+  const closeCam = useCallback(() => { sendHeld(); setOn(false); }, [sendHeld]);
 
   const addPhotos = async (files: FileList) => {
     const list = [...files].filter(f => /^image\//.test(f.type)); if (!list.length || !reader) return;
@@ -283,7 +297,7 @@ export default function ScanTab({
 
       {on && reader && (
         <Scanner e={e} reader={reader} linked={linkedMode} count={papers.length}
-          save={camSave} rename={rename} undo={remove} review={review} onClose={closeCam} />
+          save={camSave} finish={finish} undo={remove} review={review} onClose={closeCam} />
       )}
     </div>
   );

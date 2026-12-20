@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import Ico from '@/components/icons';
 import ScanTab from '@/components/grade/ScanTab';
+import LeaveGuard from '@/components/grade/LeaveGuard';
 import { Paper } from '@/lib/omr/store';
 import { parseLinkHash, PhonePaper, showCode, usePhoneSync } from '@/lib/omr/sync';
 
@@ -15,8 +16,13 @@ function LinkedScanner({ peerId, token }: { peerId: string; token: string }) {
   const sync = usePhoneSync(peerId, token);
   const [papers, setPapers] = useState<Paper[]>([]);
   // the laptop's list is the truth: a paper deleted there leaves this phone too
+  // (only a paper that was on the list and has left it: one still on its way, or held while its name is typed, stays)
   const ids = sync.papers.map(p => p.id).join(',');
-  useEffect(() => { const keep = new Set(ids.split(',')); setPapers(l => l.filter(p => keep.has(p.id))); }, [ids]);
+  const listed = useRef(new Set<string>());
+  useEffect(() => {
+    const now = new Set(ids ? ids.split(',') : []); const gone = [...listed.current].filter(id => !now.has(id)); listed.current = now;
+    if (gone.length) setPapers(l => l.filter(p => !gone.includes(p.id)));
+  }, [ids]);
   const onLaptop = sync.papers.filter(p => p.synced).length;
 
   const pillState = sync.state === 'linked' ? 'connected'
@@ -105,6 +111,8 @@ function LinkedScanner({ peerId, token }: { peerId: string; token: string }) {
           </div>
         </div>
       )}
+      <LeaveGuard active={sync.state === 'linked'} title="Disconnect from the laptop?" leave="Disconnect and leave"
+        body="Leaving the scanner cuts the link to your laptop. Papers already sent stay on the laptop." onLeave={sync.disconnect} />
     </div>
   );
 }

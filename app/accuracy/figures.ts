@@ -48,3 +48,17 @@ export const PHOTOS: { name: string; paper: string; answers: number; reads: numb
     cameras, 20 sheets in the first test. One average per test, nothing per app. No test with published numbers was found for EvalBee,
     GradeCam, Akindi or Remark Office OMR (searched December 2026). */
 export const APPS = { neat: 87.7, messy: 70.2 };
+
+/** npx tsx tests/stress.ts --n 300: drawn sheets of every paper size, 20 to 100 items, turned up to 14°, tilted, curled up to
+    3 mm, half of them with a shadow across, one in twelve with a corner (three corner marks) out of the shot. */
+export const FOUND = { sheets: 300, found: 300 };
+
+/** npx tsx tests/speed.ts, the median over the four real photos in Sample/, on a laptop processor with nothing else running
+    (a phone takes longer): find, one look for the sheet in the 720 px preview; read, the whole sheet from the 1920 px frame.
+    looks: how often the camera looks, at most (Scanner.tsx, TRACK_EVERY = 60 ms). */
+export const SPEED = { find: 17, read: 309, looks: 15 };
+
+/** npx tsx tests/compare.ts distance --from 2000 --n 2060: 60 quarter sheets of 20 to 60 items at each distance, from a phone
+    camera with a 26 mm lens and a 1920 × 1080 picture. read: answers read right, of all the answers at that distance (none read
+    wrong at any distance). At 80 cm the sheet was found in only 5 of the 60 pictures: the camera asks you to come closer there. */
+export const DISTANCE = { sheets: 60, cm: [20, 30, 40, 50, 60, 70, 80], read: [100, 100, 100, 100, 100, 99.9, 6] };
