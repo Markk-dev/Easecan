@@ -23,7 +23,7 @@ function LinkedScanner({ peerId, token }: { peerId: string; token: string }) {
     : sync.state === 'error' ? 'error'
     : sync.state === 'closed' ? 'idle'
     : 'waiting';
-  const pillLabel = sync.state === 'linked' ? 'Linked to laptop · live'
+  const pillLabel = sync.state === 'linked' ? 'Linked to laptop'
     : sync.state === 'asking' ? 'Waiting for the laptop'
     : sync.state === 'reconnecting' ? 'Reconnecting…'
     : sync.state === 'connecting' ? 'Linking to laptop…'

@@ -14,7 +14,7 @@ import { createTimeline, cubicBezier, onScroll, animate, splitText, stagger, svg
 export function heroIntro() {
   const title = splitText('.lp-title', { words: { wrap: 'clip' }, chars: false });
   const tl = createTimeline({ id: 'Hero intro' });
-  tl.add(title.words, { id: 'Title words', y: { from: '110%', to: '0%' }, duration: 900, ease: cubicBezier(.3, 0, .3, 1), delay: stagger(45) }, 80);
+  tl.add(title.words, { id: 'Title words', y: { from: '135%', to: '0%' }, duration: 900, ease: cubicBezier(.3, 0, .3, 1), delay: stagger(45) }, 80);
   tl.add('.lp-fade', { id: 'Copy in', opacity: { from: 0, to: 1 }, y: { from: 14, to: 0 }, duration: 700, ease: 'out(3)', delay: stagger(90) }, 520);
   tl.add(svg.createDrawable('.ul-line'), { id: 'Underline draw', draw: ['0 0', '0 1'], duration: 600, ease: 'inOut(2)', delay: stagger(240) }, 950);
   tl.add('.dd-fill', { id: 'Drawing colour', opacity: { from: 0, to: 1 }, scale: { from: .86, to: 1 }, duration: 650, ease: 'out(3)', delay: stagger(60) }, 1050);
@@ -35,8 +35,8 @@ export function pageMotion() {
 /** Hero film, about 30 s, on a loop, played in the app itself (film.tsx): a Word exam is dragged onto the exams page and
     read; its key fills in; a click on Answer sheet, a quarter sheet is picked and printed. The shot pans right, softened
     on its way, onto the printed sheet on a table, and pulls slowly back: it was the camera of a tablet held over it,
-    running the app's scanner, its camera showing the very sheets on the table. The guides lock on, the paper flies into
-    the island and the score shows; Next, and the tablet is slid away. The shot pans back to the laptop, where the
+    running the app's scanner, its camera showing the very sheets on the table. The finder opens onto the paper's own
+    edges, the paper is drawn up into the island, which opens into one slim row with the score; Next, and the tablet is slid away. The shot pans back to the laptop, where the
     results take the new paper in. A click on Exams goes back to the start, so the last frame is the first. The laptop's camera holds its transform-origin still and
     scales about it; the cursor's stops are in the app's px (1280 x 800). */
 export function heroFilm() {
@@ -131,8 +131,8 @@ export function heroFilm() {
 
   // 5. the slow pull back: the tablet, held over the sheet, running the scanner
   tl.add('.fm-tlayer', { id: 'Tablet pulls back', scale: { from: 1.85, to: 1 }, duration: 3300, ease: 'inOut(2)' }, 14550);
-  tl.add(['.fm .cam-top', '.fm .fm-isl'], { id: 'Scanner shows', opacity: { from: 0, to: 1 }, duration: 500, ease: 'out(2)' }, 16500);
-  tl.add('.fm .fm-guides', { id: 'Guides show', opacity: { from: 0, to: 1 }, duration: 400, ease: 'out(2)' }, 16800);
+  tl.add('.fm .fm-isl', { id: 'Scanner shows', opacity: { from: 0, to: 1 }, duration: 500, ease: 'out(2)' }, 16500);
+  tl.add('.fm .fm-find', { id: 'Finder shows', opacity: { from: 0, to: 1 }, duration: 400, ease: 'out(2)' }, 16800);
   // held by hand: the tablet sways very slightly the whole time, steadies while the guides lock and the picture is
   // taken, and its camera's picture moves the other way (by --m as much)
   tl.add('.fm-tab', { id: 'Hand sways', x: [{ from: '0cqw', to: '.25cqw', duration: 1650 }, { to: '-.2cqw', duration: 1400 }, { to: '.05cqw', duration: 1100 }, { to: '0cqw', duration: 1100 }, { to: '.2cqw', duration: 1400 }, { to: '-.1cqw', duration: 1150 }],
@@ -141,13 +141,14 @@ export function heroFilm() {
   tl.add('.fd-move', { id: 'Camera picture sways back', x: [{ from: '0cqw', to: '-.135cqw', duration: 1650 }, { to: '.108cqw', duration: 1400 }, { to: '-.027cqw', duration: 1100 }, { to: '0cqw', duration: 1100 }, { to: '-.108cqw', duration: 1400 }, { to: '.054cqw', duration: 1150 }],
     y: [{ from: '0cqh', to: '.162cqh', duration: 1650 }, { to: '-.108cqh', duration: 1400 }, { to: '.027cqh', duration: 1100 }, { to: '0cqh', duration: 1100 }, { to: '-.135cqh', duration: 1400 }, { to: '.081cqh', duration: 1150 }],
     rotate: [{ from: 0, to: .25, duration: 1650 }, { to: -.2, duration: 1400 }, { to: .05, duration: 1100 }, { to: 0, duration: 1100 }, { to: -.18, duration: 1400 }, { to: .1, duration: 1150 }], ease: 'inOut(2)' }, 14550);
-  tl.add('.fm .fm-guides', { id: 'Guides close in', scale: { from: 1.16, to: 1 }, duration: 800, ease: 'inOut(2)' }, 17900);
-  tl.add('.fm-guides i', { id: 'Guides lock', borderColor: { from: 'rgba(255, 255, 255, .45)', to: '#c96442' }, borderTopWidth: { from: '3px', to: '4px' }, borderLeftWidth: { from: '3px', to: '4px' }, duration: 220 }, 18700);
-  tl.add('.fm-pill > i', { id: 'Dot steady', backgroundColor: { from: 'rgba(255, 255, 255, .55)', to: '#c96442' }, duration: 220 }, 18700);
-  tl.add('.fm-h1', { id: 'Hint point out', opacity: { from: 1, to: 0 }, duration: 150 }, 18700);
-  tl.add('.fm-h2', { id: 'Hint hold in', opacity: [0, 1, 1, 0], duration: 750 }, 18750);
-  tl.add('.fm .fm-guides', { id: 'Guides hold', scale: [1, 1.015, 1], duration: 450, ease: 'inOut(2)' }, 18900);
-  tl.add('.fm-h3', { id: 'Hint reading', opacity: [0, 1, 1, 0], duration: 1000, ease: 'linear' }, 19450);
+  tl.add('.fm .fm-find', { id: 'Finder opens', opacity: { to: 0 }, scale: { from: 1, to: 2.8 }, duration: 320, ease: 'in(2)' }, 18100);
+  tl.add('.fm .fm-guides', { id: 'Outline opens onto the paper', opacity: { from: 0, to: 1, duration: 260, ease: 'out(2)' }, scale: { from: .62, to: 1, duration: 560, ease: 'out(4)' } }, 18240);
+  tl.add('.fm-pill > i', { id: 'Dot steady', backgroundColor: { from: 'rgba(255, 255, 255, .55)', to: '#c96442' }, duration: 220 }, 18500);
+  tl.add('.fm-h1', { id: 'Hint point out', opacity: { from: 1, to: 0 }, duration: 150 }, 18500);
+  tl.add('.fm .fm-isl', { id: 'Pill fits hold still', width: { from: '146px', to: '103px' }, duration: 300, ease: 'inOut(3)' }, 18500);
+  tl.add('.fm .fm-isl', { id: 'Pill fits got it', width: { to: '81px' }, duration: 260, ease: 'inOut(3)' }, 19420);
+  tl.add('.fm-h2', { id: 'Hint hold in', opacity: [0, 1, 1, 0], duration: 900 }, 18560);
+  tl.add('.fm-h3', { id: 'Hint got it', opacity: [0, 1, 1, 0], duration: 1000, ease: 'linear' }, 19450);
   tl.add('.fd-dim', { id: 'Feed dims', opacity: { from: 0, to: .56 }, duration: 350, ease: 'out(2)' }, 19450);
   tl.add('.fm-flash', { id: 'Freeze flash', opacity: [0, .55, 0], duration: 360, ease: 'out(2)' }, 19450);
   tl.set('.fm-shot', { id: 'Picture taken', opacity: 1 }, 19500);
@@ -155,16 +156,15 @@ export function heroFilm() {
   tl.add('.fm-shot', { id: 'Paper flies to island', '--fly': { from: 0, to: 1 }, duration: 700, ease: 'inOut(3)' }, 19800);
   tl.add('.fm-shot', { id: 'Paper lands', opacity: { to: 0 }, duration: 150 }, 20380);
   tl.add('.fm-pill', { id: 'Pill makes room', opacity: { from: 1, to: 0 }, duration: 120 }, 20450);
-  tl.add('.fm .fm-isl', { id: 'Island opens', width: { from: '211px', to: '340px' }, height: { from: '44px', to: '124px' }, borderRadius: { from: '22px', to: '26px' }, duration: 520, ease: 'outBack(1.2)' }, 20450);
+  tl.add('.fm .fm-isl', { id: 'Island opens', width: { from: '81px', to: '350px' }, height: { from: '38px', to: '50px' }, borderRadius: { from: '19px', to: '25px' }, duration: 560, ease: 'outBack(1.5)' }, 20450);
+  tl.add('.fm .fm-wave', { id: 'Light runs out of the island', scale: { from: .2, to: 2.1 }, opacity: [{ from: 0, to: .95, duration: 60 }, { to: 0, duration: 890 }], duration: 950, ease: 'out(2.4)', delay: stagger(130) }, 20480);
   tl.add('.fd-dim', { id: 'Feed back', opacity: { to: 0 }, duration: 400, ease: 'inOut(2)' }, 20500);
   tl.add('.fm .fm-got', { id: 'Score in', opacity: { from: 0, to: 1 }, y: { from: '-6px', to: '0px' }, duration: 320, ease: 'out(3)' }, 20650);
   tl.add('.fm-ring', { id: 'Score ring', '--p': { from: 0, to: 80 }, duration: 700, ease: 'out(3)' }, 20700);
-  tl.add('.fm-c1', { id: 'Count was', opacity: { from: 1, to: 0 }, duration: 200 }, 20750);
-  tl.add('.fm-c2', { id: 'Count now', opacity: { from: 0, to: 1 }, duration: 200 }, 20800);
   tl.add('.fm-ptap', { id: 'Next tapped', opacity: [0, .9, 0], scale: { from: .4, to: 1.6 }, duration: 560, ease: 'out(2)' }, 21500);
   tl.add('.fm-next', { id: 'Next pressed', scale: [1, .95, 1], duration: 260, ease: 'inOut(2)' }, 21500);
   tl.add('.fm .fm-got', { id: 'Score out', opacity: { to: 0 }, duration: 150 }, 21750);
-  tl.add('.fm .fm-isl', { id: 'Island closes', width: { to: '211px' }, height: { to: '44px' }, borderRadius: { to: '22px' }, duration: 420, ease: 'inOut(3)' }, 21800);
+  tl.add('.fm .fm-isl', { id: 'Island closes', width: { to: '117px' }, height: { to: '38px' }, borderRadius: { to: '19px' }, duration: 420, ease: 'inOut(3)' }, 21800);
   tl.add('.fm-pill', { id: 'Pill back', opacity: { to: 1 }, duration: 200 }, 22050);
   tl.add('.fm-h4', { id: 'Hint next sheet', opacity: { from: 0, to: 1 }, duration: 200 }, 22050);
   tl.add('.fm-pill > i', { id: 'Dot waits', backgroundColor: { to: 'rgba(255, 255, 255, .55)' }, duration: 200 }, 22050);
@@ -180,9 +180,9 @@ export function heroFilm() {
   tl.add('.fm-r1 .st-dot[aria-label^="codedbymarkk"]', { id: 'New dot', scale: { from: 0, to: 1 }, duration: 450, ease: 'outBack(2.4)' }, 26500);
   tl.add('.fm-r1 .r-row:first-child', { id: 'New paper row', height: { from: '0px', to: '54px' }, paddingTop: { from: '0px', to: '8px' }, paddingBottom: { from: '0px', to: '8px' }, opacity: { from: 0, to: 1 }, duration: 520, ease: 'inOut(3)' }, 26500);
   tl.add('.fm-r1 .r-row:first-child', { id: 'New paper glows', backgroundColor: ['rgba(201, 100, 66, 0)', 'rgba(201, 100, 66, .14)', 'rgba(201, 100, 66, 0)'], duration: 1400, ease: 'inOut(2)' }, 26900);
-  tl.add('.fm-cur', { id: 'Cursor to exams', x: { to: '169px' }, y: { to: '30px' }, duration: 1050, ease: 'inOut(3)' }, 27650);
+  tl.add('.fm-cur', { id: 'Cursor to exams', x: { to: '1150px' }, y: { to: '30px' }, duration: 1050, ease: 'inOut(3)' }, 27650);
   tl.add('.fm-cur', { id: 'Exams press', scale: [1, .82, 1], duration: 260, ease: 'inOut(2)' }, 28750);
-  tl.set('.fm-tap', { id: 'Ring on exams', x: '169px', y: '30px' }, 28700);
+  tl.set('.fm-tap', { id: 'Ring on exams', x: '1150px', y: '30px' }, 28700);
   tl.add('.fm-tap', { id: 'Exams ring', opacity: [0, .9, 0], scale: { from: .4, to: 1.5 }, duration: 520, ease: 'out(2)' }, 28750);
   tl.add('.fs-res', { id: 'Results out', opacity: { to: 0 }, duration: 160 }, 28900);
   tl.add('.fs-lib', { id: 'Library back', opacity: { to: 1 }, duration: 160 }, 28900);
@@ -192,15 +192,13 @@ export function heroFilm() {
   tl.set('.fd-move', { id: 'Camera picture back', y: '0cqh', x: '0cqw', rotate: 0 }, 25000);
   tl.set('.fm-tlayer', { id: 'Tablet close again', scale: 1.85 }, 25000);
   tl.set(['.fm .fd-bg', '.fm .fd-dots'], { id: 'Camera ground hidden again', opacity: 0 }, 25000);
-  tl.set(['.fm .cam-top', '.fm .fm-isl'], { id: 'Scanner hidden', opacity: 0 }, 25000);
-  tl.set('.fm-guides i', { id: 'Guides loose', borderColor: 'rgba(255, 255, 255, .45)', borderTopWidth: '3px', borderLeftWidth: '3px' }, 25000);
-  tl.set('.fm .fm-guides', { id: 'Guides open', scale: 1.16, opacity: 0 }, 25000);
+  tl.set('.fm .fm-isl', { id: 'Scanner hidden', opacity: 0, width: '146px' }, 25000);
+  tl.set('.fm .fm-find', { id: 'Finder small again', scale: 1, opacity: 0 }, 25000);
+  tl.set('.fm .fm-guides', { id: 'Outline hidden', scale: .62, opacity: 0 }, 25000);
   tl.set('.fm-shot', { id: 'Picture gone', opacity: 0, '--fly': 0 }, 25000);
   tl.set('.fm-h1', { id: 'Hint point back', opacity: 1 }, 25000);
   tl.set('.fm-h4', { id: 'Hint next hidden', opacity: 0 }, 25000);
   tl.set('.fm-ring', { id: 'Ring empty', '--p': 0 }, 25000);
-  tl.set('.fm-c1', { id: 'Count was back', opacity: 1 }, 25000);
-  tl.set('.fm-c2', { id: 'Count now hidden', opacity: 0 }, 25000);
   tl.set('.fm-r0', { id: 'Results before back', opacity: 1 }, 29400);
   tl.set('.fm-r1', { id: 'Results now hidden', opacity: 0 }, 29400);
   tl.set('.fm-r1 .st-dot[aria-label^="codedbymarkk"]', { id: 'New dot hidden', scale: 0 }, 29400);
@@ -302,38 +300,43 @@ export function shadeLoop() {
   return [tl];
 }
 
-/** Card 3, about 7 s: the shaded sheet zooms out into the phone's camera, the frame locks on its corners and the
-    beam reads it. The eight right answers are ringed and listed first, the two wrong ones a beat later, then the
-    score and "Saved". The sheet slides away for the next paper. */
+/** Card 3, about 7 s: the guides lock on the corners of the sheet under the tablet, the picture is taken, the eight right
+    answers are ringed and then the two wrong ones, and the picture flies into the island, which opens on the score. On
+    Next, one long move carries every sheet up a place: the scanned one slides off to the right, the waiting one glides
+    under the camera, another comes in to wait. They end exactly where the loop begins, so it runs on without a cut.
+    The sheets on the tablet's screen move with the ones on the desk, half as far. */
 export function scanLoop() {
-  const arrow = svg.createDrawable('.sc-arr path');
   const tl = createTimeline({ id: 'Scan and mark', loop: true, autoplay: false });
-  tl.add('.sc-sheet', { id: 'Sheet appears', opacity: { from: 0, to: 1 }, duration: 450, ease: 'out(2)' }, 0);
-  tl.add('.sc-sheet', { id: 'Sheet zooms into the phone', x: { from: '-30em', to: '0em' }, y: { from: '-1.5em', to: '0em' }, scale: { from: 1.9, to: 1 }, duration: 1200, ease: cubicBezier(.65, 0, .35, 1) }, 150);
-  tl.add('.sc-frame', { id: 'Frame locks', opacity: { from: 0, to: 1 }, scale: { from: 1.12, to: 1 }, duration: 380, ease: 'out(3)' }, 1250);
-  tl.add('.sc-sweep', { id: 'Beam reads', y: { from: '-4%', to: '100%' }, duration: 1150, ease: 'linear' }, 1550);
-  tl.add('.sc-sweep', { id: 'Beam fade', opacity: [{ from: 0, to: 1, duration: 150 }, { to: 1, duration: 850 }, { to: 0, duration: 150 }] }, 1550);
-  tl.add('.sc-res', { id: 'Result card in', opacity: { from: 0, to: 1 }, x: { from: '1.5em', to: '0em' }, duration: 450, ease: 'out(3)' }, 2500);
-  tl.add('.sc-ring[data-ok]', { id: 'Right answers ringed', scale: { from: 0, to: 1 }, opacity: { from: 0, to: 1 }, duration: 380, ease: 'outBack(1.8)', delay: stagger(70) }, 2750);
-  tl.add('.sc-it[data-ok]', { id: 'Right answers listed', scale: { from: .4, to: 1 }, opacity: { from: 0, to: 1 }, duration: 380, ease: 'outBack(1.8)', delay: stagger(70) }, 2800);
-  tl.add('.sc-ring[data-bad]', { id: 'Wrong answers ringed', scale: { from: 0, to: 1 }, opacity: { from: 0, to: 1 }, duration: 400, ease: 'outBack(1.8)', delay: stagger(110) }, 3650);
-  tl.add('.sc-it[data-bad]', { id: 'Wrong answers listed', scale: { from: .4, to: 1 }, opacity: { from: 0, to: 1 }, duration: 400, ease: 'outBack(1.8)', delay: stagger(110) }, 3700);
-  tl.add(arrow, { id: 'Result arrow', draw: ['0 0', '0 1'], duration: 450, ease: 'inOut(2)' }, 3900);
-  tl.add('.sc-score', { id: 'Score shows', opacity: { from: 0, to: 1 }, scale: { from: .7, to: 1 }, duration: 420, ease: 'outBack(1.8)' }, 4150);
-  tl.add('.sc-pill', { id: 'Pill turns green', backgroundColor: { from: 'rgba(20, 19, 18, .72)', to: 'rgba(46, 125, 79, .94)' }, duration: 220 }, 4150);
-  tl.add('.sc-hold', { id: 'Hold hides', opacity: { from: 1, to: 0 }, duration: 160 }, 4150);
-  tl.add('.sc-saved', { id: 'Saved shows', opacity: { from: 0, to: 1 }, duration: 220 }, 4200);
-  tl.add('.sc-sheet', { id: 'Sheet leaves', x: { to: '-5em' }, opacity: { to: 0 }, duration: 550, ease: 'in(2)' }, 6000);
-  tl.add('.sc-frame', { id: 'Frame lets go', opacity: { to: 0 }, scale: { to: 1.12 }, duration: 350, ease: 'in(2)' }, 6000);
-  tl.add(arrow, { id: 'Arrow wipes', draw: { to: '1 1' }, duration: 300 }, 6000);
-  tl.add('.sc-res', { id: 'Result card out', opacity: { to: 0 }, duration: 400 }, 6050);
-  tl.add('.sc-pill', { id: 'Pill back', backgroundColor: { to: 'rgba(20, 19, 18, .72)' }, duration: 220 }, 6200);
-  tl.add('.sc-saved', { id: 'Saved hides', opacity: { to: 0 }, duration: 180 }, 6200);
-  tl.add('.sc-hold', { id: 'Hold back', opacity: { to: 1 }, duration: 200 }, 6300);
-  tl.set('.sc-ring', { id: 'Rings reset', opacity: 0, scale: 0 }, 6600);
-  tl.set('.sc-it', { id: 'List reset', opacity: 0 }, 6600);
-  tl.set('.sc-score', { id: 'Score reset', opacity: 0 }, 6600);
-  tl.add({ id: 'Scan and mark rest', duration: 150 });
+  tl.add('.tp-guides', { id: 'Outline opens onto the paper', opacity: { from: 0, to: 1 }, scale: { from: .62, to: 1 }, duration: 460, ease: 'out(4)' }, 240);
+  tl.add('.tp-h1', { id: 'Hint point out', opacity: { from: 1, to: 0 }, duration: 140 }, 400);
+  tl.add('.tp-h2', { id: 'Hint hold', opacity: [0, 1, 1, 0], duration: 620 }, 450);
+  tl.add('.tp-flash', { id: 'Picture flash', opacity: [0, .7, 0], duration: 320, ease: 'out(2)' }, 1050);
+  tl.set('.tp-shot', { id: 'Picture taken', opacity: 1 }, 1090);
+  tl.add('.tp-dim', { id: 'Camera dims', opacity: { from: 0, to: .5 }, duration: 320, ease: 'out(2)' }, 1050);
+  tl.add('.tp-guides', { id: 'Guides go', opacity: { to: 0 }, duration: 200 }, 1110);
+  tl.add('.tp-h3', { id: 'Hint reading', opacity: [0, 1, 1, 0], duration: 1500, ease: 'linear' }, 1050);
+  tl.add('.tp-shot .sc-ring[data-ok]', { id: 'Right answers ringed', scale: { from: 0, to: 1 }, opacity: { from: 0, to: 1 }, duration: 320, ease: 'outBack(1.8)', delay: stagger(55) }, 1230);
+  tl.add('.tp-shot .sc-ring[data-bad]', { id: 'Wrong answers ringed', scale: { from: 0, to: 1 }, opacity: { from: 0, to: 1 }, duration: 340, ease: 'outBack(1.8)', delay: stagger(90) }, 1850);
+  tl.add('.tp-shot', { id: 'Picture flies to island', y: { from: '0em', to: '-12.2em' }, scale: { from: 1, to: .08 }, duration: 600, ease: 'inOut(2.6)' }, 2370);
+  tl.add('.tp-shot', { id: 'Picture lands', opacity: { to: 0 }, duration: 130 }, 2850);
+  tl.add('.tp-dim', { id: 'Camera back', opacity: { to: 0 }, duration: 420, ease: 'inOut(2)' }, 2810);
+  tl.add('.tp-wave', { id: 'Wave', opacity: [0, 1, 0], scale: { from: .12, to: 1.25 }, duration: 900, ease: 'out(2)' }, 2890);
+  tl.add('.tp-isl', { id: 'Island opens', width: { from: '13em', to: '23em' }, height: { from: '2.9em', to: '3.8em' }, duration: 520, ease: 'outBack(1.5)' }, 2890);
+  tl.add('.tp-got', { id: 'Score in', opacity: { from: 0, to: 1 }, duration: 260, ease: 'out(2)' }, 3030);
+  tl.add('.tp-ring', { id: 'Score ring', '--p': { from: 0, to: 80 }, duration: 620, ease: 'out(3)' }, 3050);
+  tl.add('.tp-next', { id: 'Next pressed', scale: [1, .9, 1], duration: 280, ease: 'inOut(2)' }, 4700);
+  tl.add('.tp-got', { id: 'Score out', opacity: { to: 0 }, duration: 140 }, 4930);
+  tl.add('.tp-isl', { id: 'Island closes', width: { to: '13em' }, height: { to: '2.9em' }, duration: 380, ease: 'inOut(3)' }, 4970);
+  tl.add('.tp-h1', { id: 'Hint point back', opacity: { to: 1 }, duration: 200 }, 5210);
+  tl.add('.tp-d1', { id: 'Scanned sheet leaves', x: { from: '0em', to: '60em' }, y: { from: '0em', to: '-6em' }, rotate: { from: 0, to: 7 }, duration: 1700, ease: 'inOut(2)' }, 4900);
+  tl.add('.tp-s1', { id: 'Scanned sheet leaves on screen', x: { from: '0em', to: '30em' }, y: { from: '0em', to: '-3em' }, rotate: { from: 0, to: 7 }, duration: 1700, ease: 'inOut(2)' }, 4900);
+  tl.add('.tp-d2', { id: 'Waiting sheet moves up', x: { from: '-24em', to: '0em' }, y: { from: '9em', to: '0em' }, rotate: { from: -9, to: 0 }, duration: 1500, ease: 'inOut(2)' }, 5160);
+  tl.add('.tp-s2', { id: 'Waiting sheet moves up on screen', x: { from: '-12em', to: '0em' }, y: { from: '4.5em', to: '0em' }, rotate: { from: -9, to: 0 }, duration: 1500, ease: 'inOut(2)' }, 5160);
+  tl.add('.tp-d3', { id: 'Next sheet comes in', x: { from: '-60em', to: '-24em' }, y: { from: '15em', to: '9em' }, rotate: { from: -15, to: -9 }, duration: 1500, ease: 'inOut(2)' }, 5340);
+  tl.add('.tp-s3', { id: 'Next sheet comes in on screen', x: { from: '-30em', to: '-12em' }, y: { from: '7.5em', to: '4.5em' }, rotate: { from: -15, to: -9 }, duration: 1500, ease: 'inOut(2)' }, 5340);
+  tl.set('.tp-shot', { id: 'Picture back', y: '0em', scale: 1 }, 6700);
+  tl.set('.tp-shot .sc-ring', { id: 'Rings reset', opacity: 0, scale: 0 }, 6700);
+  tl.set('.tp-ring', { id: 'Ring empty', '--p': 0 }, 6700);
   tl.init();
   return [tl];
 }
@@ -346,7 +349,7 @@ export function scanLoop() {
 export function howReveal() {
   const h = splitText('#how-h', { words: { wrap: 'clip' }, chars: false });
   const tl = createTimeline({ id: 'How reveal', autoplay: onScroll({ id: 'How reveal observer', target: '#how', enter: '85% start', leave: 'start end', sync: 'play none', repeat: false }) });
-  tl.add(h.words, { id: 'How words', y: { from: '110%', to: '0%' }, duration: 800, ease: cubicBezier(.3, 0, .3, 1), delay: stagger(50) }, 0);
+  tl.add(h.words, { id: 'How words', y: { from: '135%', to: '0%' }, duration: 800, ease: cubicBezier(.3, 0, .3, 1), delay: stagger(50) }, 0);
   tl.add('.how-in p', { id: 'How copy', opacity: { from: 0, to: 1 }, y: { from: 12, to: 0 }, duration: 600, ease: 'out(3)' }, 350);
   tl.add(svg.createDrawable('.wl-svg path'), { id: 'Scan it circled', draw: ['0 0', '0 1'], duration: 700, ease: 'inOut(2)' }, 650);
   tl.init();
@@ -369,12 +372,12 @@ export function cardsReveal() {
   t3.init();
 }
 
-/** Pricing: the heading, then the three plans pop up one by one; the popular one is outlined by hand, flagged, and
+/** The Pricing page, once, on load: the heading, then the three plans pop up one by one; the popular one is outlined by hand, flagged, and
     its rule drawn. */
-export function priceReveal() {
+export function priceIntro() {
   const h = splitText('#price-h', { words: { wrap: 'clip' }, chars: false });
-  const tl = createTimeline({ id: 'Price reveal', autoplay: onScroll({ id: 'Price reveal observer', target: '#pricing', enter: '85% start', leave: 'start end', sync: 'play none', repeat: false }) });
-  tl.add(h.words, { id: 'Price words', y: { from: '110%', to: '0%' }, duration: 800, ease: cubicBezier(.3, 0, .3, 1), delay: stagger(45) }, 0);
+  const tl = createTimeline({ id: 'Price reveal' });
+  tl.add(h.words, { id: 'Price words', y: { from: '135%', to: '0%' }, duration: 800, ease: cubicBezier(.3, 0, .3, 1), delay: stagger(45) }, 0);
   tl.add('.pr-head p', { id: 'Price copy', opacity: { from: 0, to: 1 }, y: { from: 12, to: 0 }, duration: 600, ease: 'out(3)' }, 300);
   tl.add('.pc', { id: 'Plans pop', opacity: { from: 0, to: 1 }, y: { from: 28, to: 0 }, scale: { from: .96, to: 1 }, duration: 700, ease: 'outBack(1.4)', delay: stagger(120) }, 450);
   tl.add(svg.createDrawable('.pc.feat > .sk path'), { id: 'Popular outlined', draw: ['0 0', '0 1'], duration: 1000, ease: 'inOut(2)' }, 800);
@@ -385,11 +388,23 @@ export function priceReveal() {
   return () => h.revert();
 }
 
+/** The Accuracy page, once, on load: the heading, the copy under it, then the first figure. Each chart draws its own
+    lines when it comes on screen (LineChart.tsx). */
+export function compareIntro() {
+  const h = splitText('#cmp-h', { words: { wrap: 'clip' }, chars: false });
+  const tl = createTimeline({ id: 'Accuracy intro' });
+  tl.add(h.words, { id: 'Accuracy words', y: { from: '135%', to: '0%' }, duration: 800, ease: cubicBezier(.3, 0, .3, 1), delay: stagger(45) }, 0);
+  tl.add('.cmp-head p', { id: 'Accuracy copy', opacity: { from: 0, to: 1 }, y: { from: 12, to: 0 }, duration: 600, ease: 'out(3)', delay: stagger(90) }, 300);
+  tl.add('.fig:first-child', { id: 'First figure', opacity: { from: 0, to: 1 }, y: { from: 24, to: 0 }, duration: 700, ease: 'out(3)' }, 450);
+  tl.init();
+  return () => h.revert();
+}
+
 /** Questions: the heading, then the hand-drawn rules between the questions, top to bottom. */
 export function faqReveal() {
   const h = splitText('#faq-h', { words: { wrap: 'clip' }, chars: false });
   const tl = createTimeline({ id: 'FAQ reveal', autoplay: onScroll({ id: 'FAQ reveal observer', target: '#faq', enter: '85% start', leave: 'start end', sync: 'play none', repeat: false }) });
-  tl.add(h.words, { id: 'FAQ words', y: { from: '110%', to: '0%' }, duration: 800, ease: cubicBezier(.3, 0, .3, 1), delay: stagger(50) }, 0);
+  tl.add(h.words, { id: 'FAQ words', y: { from: '135%', to: '0%' }, duration: 800, ease: cubicBezier(.3, 0, .3, 1), delay: stagger(50) }, 0);
   tl.add('.faq-side p', { id: 'FAQ copy', opacity: { from: 0, to: 1 }, y: { from: 12, to: 0 }, duration: 600, ease: 'out(3)' }, 300);
   tl.add(svg.createDrawable('.faq-list .sk-rule path'), { id: 'FAQ rules', draw: ['0 0', '0 1'], duration: 700, ease: 'inOut(2)', delay: stagger(70) }, 250);
   tl.add('.faq-row dt', { id: 'FAQ questions', opacity: { from: 0, to: 1 }, x: { from: -10, to: 0 }, duration: 500, ease: 'out(3)', delay: stagger(70) }, 350);
@@ -401,7 +416,7 @@ export function faqReveal() {
 export function endReveal() {
   const h = splitText('#end-h', { words: { wrap: 'clip' }, chars: false });
   const tl = createTimeline({ id: 'End reveal', autoplay: onScroll({ id: 'End reveal observer', target: '.end-cta', enter: '90% start', leave: 'start end', sync: 'play none', repeat: false }) });
-  tl.add(h.words, { id: 'End words', y: { from: '110%', to: '0%' }, duration: 850, ease: cubicBezier(.3, 0, .3, 1), delay: stagger(60) }, 0);
+  tl.add(h.words, { id: 'End words', y: { from: '135%', to: '0%' }, duration: 850, ease: cubicBezier(.3, 0, .3, 1), delay: stagger(60) }, 0);
   tl.add('.end-cta p', { id: 'End copy', opacity: { from: 0, to: 1 }, y: { from: 12, to: 0 }, duration: 600, ease: 'out(3)' }, 350);
   tl.add('.end-btns', { id: 'End buttons', opacity: { from: 0, to: 1 }, y: { from: 14, to: 0 }, scale: { from: .92, to: 1 }, duration: 600, ease: 'outBack(1.6)' }, 500);
   tl.add(svg.createDrawable('.ed path'), { id: 'End doodles', draw: ['0 0', '0 1'], duration: 1100, ease: 'inOut(2)', delay: stagger(150) }, 300);

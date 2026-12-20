@@ -64,7 +64,7 @@ function Preview({ ratio, reset, bar, children }: { ratio: number; reset: string
         {bar}
         <div className="s-zoom" role="group" aria-label="Zoom">
           <button className="btn ghost icon sm" onClick={() => step(-1)} disabled={z <= 1} aria-label="Zoom out"><Ico n="minus" s={17} /></button>
-          <button className="s-zoom-v" onClick={() => zoomTo(1)} disabled={z <= 1} title="Fit">{Math.round(z * 100)}%</button>
+          <button className="s-zoom-v" onClick={() => zoomTo(1)} disabled={z <= 1} data-tip="Fit the page">{Math.round(z * 100)}%</button>
           <button className="btn ghost icon sm" onClick={() => step(1)} disabled={z >= 4} aria-label="Zoom in"><Ico n="plus" s={17} /></button>
         </div>
       </div>
@@ -162,7 +162,7 @@ html, body { margin: 0; padding: 0; width: 100%; background: #fff; font-size: 0;
       <div className="s-form">
         <div className="field">Paper
           <div className="seg s-seg">
-            {STOCKS.map(st => <button key={st.id} aria-pressed={stock.id === st.id} onClick={() => pickStock(st.id)} title={st.hint}>{st.label}</button>)}
+            {STOCKS.map(st => <button key={st.id} aria-pressed={stock.id === st.id} onClick={() => pickStock(st.id)} data-tip={st.hint}>{st.label}</button>)}
           </div>
         </div>
         <div className="field">Size
@@ -171,7 +171,7 @@ html, body { margin: 0; padding: 0; width: 100%; background: #fff; font-size: 0;
               const f = fits[c.paper]; const off = f.fit === 'too-small';
               return (
                 <button key={c.paper} aria-pressed={e.paper === c.paper} disabled={off && e.paper !== c.paper} onClick={() => patch({ paper: c.paper })}
-                  title={off ? `Too small for ${nQ} items` : `${PAPERS[c.paper].hint}; bubbles ${mm(f.pitch * 0.72)} mm`}>{c.label}</button>
+                  data-tip={off ? `Too small for ${nQ} items` : `${PAPERS[c.paper].hint}; bubbles ${mm(f.pitch * 0.72)} mm`}>{c.label}</button>
               );
             })}
           </div>

@@ -81,7 +81,7 @@ export default function KeyTab({ e, set, onDone }: { e: GradeExam; set: (f: (e: 
           <div className="seg"><button aria-pressed={only === 'all'} onClick={() => setOnly('all')}>All</button><button aria-pressed={only === 'missing'} onClick={() => setOnly('missing')} disabled={!left && only === 'all'}>Not keyed</button></div>
           <button className="btn sm" onClick={() => setPasteOpen(true)} aria-haspopup="dialog"><Ico n="clipboard" s={17} />Paste key</button>
           {!left && onDone && <button className="btn sm primary" onClick={onDone}>Answer sheet<Ico n="right" s={16} /></button>}
-          <button className="btn sm ghost icon" disabled={!keyed} aria-label="Clear the key" title="Clear the key" onClick={() => { const old = e.key; hadMissing.current = true; set(x => ({ ...x, key: {} })); toast('Key cleared', { action: { label: 'Undo', run: () => { hadMissing.current = gradable.some(q => !old[q.n]?.length); set(x => ({ ...x, key: old })); } } }); }}><Ico n="eraser" s={18} /></button>
+          <button className="btn sm ghost icon" disabled={!keyed} aria-label="Clear the key" onClick={() => { const old = e.key; hadMissing.current = true; set(x => ({ ...x, key: {} })); toast('Key cleared', { action: { label: 'Undo', run: () => { hadMissing.current = gradable.some(q => !old[q.n]?.length); set(x => ({ ...x, key: old })); } } }); }}><Ico n="eraser" s={18} /></button>
         </div>
       </div>
       <Panel open={pasteOpen} onClose={() => setPasteOpen(false)} title="Paste the key" description={'Like "1 B 2 C", or the letters in order.'} width={420}
@@ -101,10 +101,10 @@ export default function KeyTab({ e, set, onDone }: { e: GradeExam; set: (f: (e: 
                 return (
                   <div key={q.n} className="k-row" data-open={open} tabIndex={open ? -1 : 0} ref={el => { if (i >= 0) rows.current[i] = el; }} onKeyDown={ev => !open && onKey(ev, i)}>
                     <span className="k-n">{open ? '' : sheetNo.get(q.n)}</span>
-                    <span className="k-q" title={q.text}>{q.text || <span className="faint">Item {q.n}</span>}</span>
+                    <span className="k-q" data-tip={q.text.length > 90 ? q.text : undefined}>{q.text || <span className="faint">Item {q.n}</span>}</span>
                     {open ? <span className="k-off">Written</span> : (
-                      <div className="k-opts" role="group" aria-label={`Answer for ${sheetNo.get(q.n)}`} title="Ctrl-click or hold for a second right answer">
-                        {q.choices.map(c => <button key={c.l} className="k-opt" aria-pressed={k.includes(c.l)} title={c.text} tabIndex={-1} {...press(q.n, c.l)}>{c.l}</button>)}
+                      <div className="k-opts" role="group" aria-label={`Answer for ${sheetNo.get(q.n)}`} data-tip="Ctrl-click or hold for a second right answer">
+                        {q.choices.map(c => <button key={c.l} className="k-opt" aria-pressed={k.includes(c.l)} data-tip={c.text || undefined} tabIndex={-1} {...press(q.n, c.l)}>{c.l}</button>)}
                       </div>
                     )}
                   </div>

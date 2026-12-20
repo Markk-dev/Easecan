@@ -2,6 +2,7 @@
   --font-sans: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, 'Segoe UI', Roboto, Arial, sans-serif;
   --font-display: 'Literata Variable', 'Literata', Georgia, 'Times New Roman', serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-hand: 'Caveat Variable', 'Caveat', 'Segoe Print', cursive;
 
   --brand: #c96442;
   --brand-hover: #b4553a;
@@ -44,6 +45,7 @@
   --fs-2xl: 22px;
   --fs-3xl: 30px;
   --r-sm: 7px;
+  --r-btn: 8px;
   --r-md: 10px;
   --r-lg: 14px;
   --r-xl: 20px;
@@ -308,12 +310,8 @@ a.sr:focus {
   padding: 0 24px;
 }
 
-.nav-left {
-  display: flex;
-  align-items: center;
-  gap: 32px;
-  min-width: 0;
-  height: 100%;
+.nav .brand {
+  justify-self: start;
 }
 
 .brand {
@@ -330,29 +328,13 @@ a.sr:focus {
 }
 
 .brand-word {
-  display: inline-flex;
-  align-items: flex-start;
-  font-family: var(--font-display);
-  font-weight: 500;
+  display: inline-block;
+  padding-right: .08em;
+  font-family: var(--font-hand);
+  font-weight: 700;
   line-height: 1;
-  letter-spacing: -.035em;
+  letter-spacing: -.01em;
   color: var(--ink);
-}
-
-.brand-tick {
-  flex: none;
-  width: .56em;
-  height: .5em;
-  margin: -.16em 0 0 .05em;
-  overflow: visible;
-}
-
-.brand-tick path {
-  fill: none;
-  stroke: var(--brand);
-  stroke-width: 2.3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .ink-ul {
@@ -389,8 +371,10 @@ a.sr:focus {
 }
 
 .nav-links {
+  grid-column: 3;
+  justify-self: end;
   display: flex;
-  gap: 24px;
+  gap: 26px;
   height: 100%;
 }
 
@@ -470,14 +454,9 @@ a.sr:focus {
   display: none;
 }
 
-/* below 1000px the sections sit just after the page links, so the bar never has to squeeze them under the logo */
 @media (max-width: 1000px) {
   .nav-in {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .nav-sections {
-    justify-content: flex-end;
+    grid-template-columns: auto minmax(0, 1fr) auto;
   }
 
   .nav-seg-btn {
@@ -494,17 +473,13 @@ a.sr:focus {
     display: inline;
   }
 
-  .nav-left {
-    gap: 22px;
-  }
-
   .nav-links {
     gap: 18px;
   }
 }
 
-/* buttons, drawn as the landing page draws them: an ink edge, a shallow hard ink shadow, a corner radius a little uneven. Hover
-   lifts the button off its shadow; a press sets it down on it. One clay (primary) button per view; ghost for the rest. */
+/* buttons. Only the main action of a view (.primary, clay) stands up: an ink edge and a shallow hard ink shadow, lifted on
+   hover and set down by a press. Every other button lies flat on the page: a fine line, a small corner, no shadow. */
 .btn {
   --h: 40px;
   --bg: #fffdf8;
@@ -517,51 +492,57 @@ a.sr:focus {
   gap: 8px;
   height: var(--h);
   padding: 0 16px;
-  border: 1.5px solid var(--ink);
-  border-radius: 12px 14px 11px 13px / 13px 11px 14px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-btn);
   background: var(--bg);
   color: var(--fg);
-  font: 600 14px/1 var(--font-sans);
+  font: 500 14px/1 var(--font-sans);
   letter-spacing: -.005em;
   white-space: nowrap;
   text-decoration: none;
   cursor: pointer;
-  box-shadow: 1.5px 1.5px 0 var(--sh);
   -webkit-tap-highlight-color: transparent;
-  transition: transform .18s var(--ease-out), box-shadow .18s var(--ease-out), background-color .18s, color .18s;
+  transition: transform .18s var(--ease-out), box-shadow .18s var(--ease-out), background-color .18s, border-color .18s, color .18s;
 }
 
 .btn:hover {
-  transform: translate(-.5px, -.5px);
-  box-shadow: 2px 2px 0 var(--sh);
+  --bg: #fff;
+  border-color: rgba(31, 30, 29, .34);
 }
 
 .btn:active {
-  transform: translate(1px, 1px);
-  box-shadow: .5px .5px 0 var(--sh);
+  transform: scale(.985);
   transition-duration: .08s;
 }
 
 .btn.primary {
   --bg: var(--brand-hover);
   --fg: #fff;
+  border: 1.5px solid var(--ink);
+  font-weight: 600;
+  box-shadow: 1.5px 1.5px 0 var(--sh);
 }
 
 .btn.primary:hover {
   --bg: var(--brand-press);
+  border-color: var(--ink);
+  transform: translate(-.5px, -.5px);
+  box-shadow: 2px 2px 0 var(--sh);
+}
+
+.btn.primary:active {
+  transform: translate(1px, 1px);
+  box-shadow: .5px .5px 0 var(--sh);
 }
 
 .btn.ghost {
   --bg: transparent;
   border-color: transparent;
-  box-shadow: none;
   color: var(--ink-soft);
-  font-weight: 500;
 }
 
 .btn.ghost:hover {
-  transform: none;
-  box-shadow: none;
+  border-color: transparent;
   background: var(--surface-muted);
   color: var(--ink);
 }
@@ -601,8 +582,8 @@ a.sr:focus {
 .btn[aria-disabled=true] {
   opacity: .4;
   cursor: not-allowed;
-  transform: none;
-  box-shadow: none;
+  transform: none !important;
+  box-shadow: none !important;
 }
 
 .btn[aria-busy=true] {
@@ -678,7 +659,7 @@ a.sr:focus {
   padding: 3px;
   gap: 2px;
   background: var(--oat);
-  border-radius: 12px;
+  border-radius: 10px;
 }
 
 .seg button {
@@ -689,7 +670,7 @@ a.sr:focus {
   height: 30px;
   padding: 0 12px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 7px;
   background: none;
   color: var(--ink-muted);
   font: 500 13px/1 var(--font-sans);
@@ -948,11 +929,11 @@ textarea.input {
   align-items: center;
   min-height: 42px;
   padding: 5px 5px 5px 12px;
-  border: 1.5px solid var(--ink);
-  border-radius: 12px 14px 11px 13px / 13px 11px 14px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 11px;
   background: #fffdf8;
   color: var(--ink);
-  box-shadow: 2px 2px 0 var(--ink);
+  box-shadow: 0 12px 30px -14px rgba(31, 30, 29, .42);
   font-size: 14px;
   line-height: 1.35;
   touch-action: pan-y;
@@ -1123,8 +1104,7 @@ textarea.input {
     display: none;
   }
 
-  /* the dock: a paper bar with the buttons' ink edge and hard shadow, floating above the bottom edge; the open page or
-     section is filled with clay */
+  /* the dock: a paper bar floating above the bottom edge; the open page or section is filled with clay */
   .dock {
     position: fixed;
     z-index: 45;
@@ -1134,10 +1114,10 @@ textarea.input {
     display: flex;
     gap: 4px;
     padding: 5px;
-    border: 1.5px solid var(--ink);
-    border-radius: 20px 22px 19px 21px / 21px 19px 22px 20px;
+    border: 1px solid var(--line-strong);
+    border-radius: 18px;
     background: #fffdf8;
-    box-shadow: 2px 2px 0 var(--ink);
+    box-shadow: 0 14px 34px -14px rgba(31, 30, 29, .4);
   }
 
   .dock-link {
@@ -1150,7 +1130,7 @@ textarea.input {
     height: 54px;
     padding: 0 4px;
     border: 0;
-    border-radius: 15px 17px 14px 16px / 16px 14px 17px 15px;
+    border-radius: 13px;
     background: none;
     color: var(--ink-muted);
     font: 600 12px/1 var(--font-sans);
@@ -1197,5 +1177,50 @@ textarea.input {
       opacity: 0;
       translate: 0 24px;
     }
+  }
+}
+
+/* tooltips (components/Tips.tsx) */
+.tip {
+  position: fixed;
+  z-index: 210;
+  left: 0;
+  top: 0;
+  width: max-content;
+  max-width: 270px;
+  padding: 5px 15px 7px;
+  color: var(--ink);
+  font: 600 20px/1.08 var(--font-hand);
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  animation: tipIn .24s var(--ease-spring);
+}
+
+.tip svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 6px 10px rgba(60, 40, 25, .16));
+}
+
+.tip path {
+  fill: #fffdf8;
+  stroke: var(--ink);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+
+.tip span {
+  position: relative;
+}
+
+@keyframes tipIn {
+  from {
+    opacity: 0;
+    scale: .9;
   }
 }

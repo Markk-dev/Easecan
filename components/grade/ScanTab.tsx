@@ -81,6 +81,11 @@ export default function ScanTab({
   }, [setPapers]); // eslint-disable-line react-hooks/exhaustive-deps
   const remove = useCallback((id: string) => { setPapers(l => l.filter(x => x.id !== id)); onRemovedRef.current?.(id); }, [setPapers]);
   const camSave = useCallback((r: ScanResult) => save(r, 'camera'), [save]);
+  /** the name typed in the scanner; a linked phone sends the paper again with it */
+  const rename = useCallback((id: string, name: string) => {
+    const p = papersNow.current.find(x => x.id === id); if (!p) return;
+    setPapers(list => list.map(x => (x.id === id ? { ...x, name } : x))); onSavedRef.current?.({ ...p, name });
+  }, [setPapers]);
   const closeCam = useCallback(() => setOn(false), []);
 
   const addPhotos = async (files: FileList) => {
@@ -141,7 +146,7 @@ export default function ScanTab({
             <div className="sc-link-top">
               <span className="sc-status" data-state={sync.state === 'starting' ? 'waiting' : sync.state} aria-live="polite">
                 <i aria-hidden />
-                {sync.state === 'connected' ? `${sync.device} linked · live`
+                {sync.state === 'connected' ? `${sync.device} linked`
                   : sync.state === 'waiting' ? 'Waiting for phone'
                   : sync.state === 'starting' ? 'Creating link code…'
                   : sync.state === 'error' ? 'Could not connect'
@@ -168,7 +173,7 @@ export default function ScanTab({
                     </div>
                   </div>
                 ) : sync.state === 'connected' ? (
-                  <div className="sc-qr-ph"><Ico n="phone" s={30} /><span>Linked</span></div>
+                  <div className="sc-qr-ph" aria-hidden><Ico n="phone" s={46} /></div>
                 ) : sync.state === 'starting' || sync.state === 'waiting' ? (
                   <div className="sc-qr-ph"><Ico n="qr" s={28} /><span>Preparing…</span></div>
                 ) : (
@@ -278,7 +283,7 @@ export default function ScanTab({
 
       {on && reader && (
         <Scanner e={e} reader={reader} linked={linkedMode} count={papers.length}
-          save={camSave} undo={remove} review={review} onClose={closeCam} />
+          save={camSave} rename={rename} undo={remove} review={review} onClose={closeCam} />
       )}
     </div>
   );

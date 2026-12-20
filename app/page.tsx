@@ -5,11 +5,10 @@
    screen, and none while the page scrolls, so scrolling stays smooth. The page reads fine with no script at all. */
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import '@fontsource-variable/caveat';
-import { Logo } from '@/components/Nav';
 import { HIcon } from '@/components/landing/icons';
 import { HeroStage, KeyPanel, ScanPanel, ShadePanel } from '@/components/landing/mocks';
-import { Arrow, DoodlePhone, DoodleSheet, EndDoodles, NumberMark, SketchBox, SketchRule, Underline, WordLoop } from '@/components/landing/sketch-ui';
+import { SiteFooter, useSiteScrollbar } from '@/components/landing/Site';
+import { DoodlePhone, DoodleSheet, EndDoodles, NumberMark, SketchBox, SketchRule, Underline, WordLoop } from '@/components/landing/sketch-ui';
 import '@/components/grade/grade.css';
 import '@/components/landing/landing.css';
 
@@ -21,22 +20,23 @@ type Loop = { el: Element; anims: Anim[]; card: number; on: boolean };
 const STEPS = [
   { t: 'Highlight the key as you type', d: 'Mark the right choice in your Word file with a highlighter, bold or underline. That becomes the answer key.' },
   { t: 'Students shade their own sheet', d: 'Four sheets print on one long bond page. Each student writes a name and shades one bubble per item.' },
-  { t: 'Hold your phone over each paper', d: 'The camera finds the four corners and reads every bubble. Right answers light up first, then the misses.' },
+  { t: 'Hold a tablet or phone over each paper', d: 'The camera finds the sheet, takes the picture by itself and marks every answer. The score shows at once and the paper is saved.' },
 ];
 const PANELS = [<KeyPanel key="k" />, <ShadePanel key="s" />, <ScanPanel key="c" />];
-/* Tier names and features are a first draft for the owner to settle; prices are not set yet. */
-const PLANS = [
-  { n: 'Classroom', d: 'For trying Easecan with one class.', f: ['Answer sheets from your Word exam', 'Phone scanning that works offline', 'A score for every paper', 'Export to a spreadsheet'] },
-  { n: 'Teacher', d: 'For a full load of classes and sections.', f: ['Everything in Classroom', 'All your classes and sections', 'Results by item and by topic', 'Printable packs of sheets'], pop: true },
-  { n: 'School', d: 'For a department that shares its exams.', f: ['Everything in Teacher', 'Shared exams and answer keys', 'Results across sections', 'Help setting it up'] },
-];
-const FAQ = [
-  ['Do I need internet?', 'Only to open Easecan the first time: it saves itself on your device. After that, adding exams, printing, scanning and grading all work offline, and you can install it like an app. Linking a phone to a laptop needs a connection.'],
-  ['Where are the papers and scores kept?', 'In this browser, on your device. Nothing is uploaded, and there is no account to make.'],
-  ['How accurate is the reading?', 'On 300 test photos of filled sheets (tilted, curled, shadowed, blurred, in light pencil, with erasures and crossed-out choices), every sheet was found and none of 12,588 answers was wrong without a flag. Clean fills are read on their own, 98.6% of them; an erasure, a cross or two marks on one item is flagged for a quick look instead of guessed.'],
-  ['What do I need to scan?', 'A phone with a camera and a browser. Hold it over one sheet so the sheet fills most of the screen, in good light. It saves by itself and beeps.'],
-  ['Which exam files work?', 'Word (.docx or the older .doc), PDF, OpenDocument (.odt) and Rich Text (.rtf), with numbered questions and lettered choices. A scanned PDF is only a picture, so open the file it was made from, or set up the exam by hand.'],
-  ['What paper can I print on?', 'Long bond: four sheets to a page, two, or one. A4 splits the same way, and short bond takes one sheet.'],
+/** a question, its answer and, where the answer is something to do, the steps */
+const FAQ: { q: string; a: string; steps?: string[]; end?: string; more?: [string, string] }[] = [
+  { q: 'How do I use my phone as a scanner for my laptop?', a: 'Link the two once, and every paper you scan on the phone appears in the laptop’s results with its score.',
+    steps: ['On the laptop, open the exam and choose Scan. A QR code and a six-digit code appear.', 'On the phone, scan the QR code. You can also open the Easecan link page and type the six digits.', 'If you typed the code, choose Allow on the laptop.', 'Hold the phone over each paper. The score appears on both screens.'],
+    end: 'Both devices need an internet connection while they are linked.' },
+  { q: 'How accurate is the scanning?', a: 'We tested Easecan on 300 answer sheets drawn by computer to look like phone photos, with tilted and curled paper, shadows, blur, light pencil and erasures. It found every sheet and read 98.2% of the 12,588 answers correctly. About one answer in five was flagged for a teacher to check, because many were erased, crossed out or lightly shaded on purpose. Every answer it could not read was among them, so none was wrong without a warning.',
+    more: ['See how Easecan compares with other graders', '/accuracy/'] },
+  { q: 'What happens if the connection drops while I am scanning?', a: 'Continue scanning and keep the page open. The phone holds every paper it has read, reconnects by itself and sends the papers that are waiting. Each paper stays in the phone’s list until the laptop confirms that it was received.' },
+  { q: 'Is the link between my phone and laptop private?', a: 'Yes. Papers travel directly from one device to the other over an encrypted connection, and no copy is kept on a server. A phone can link only with the code shown on your laptop, and you can disconnect it at any time.' },
+  { q: 'Does Easecan work without an internet connection?', a: 'Yes. After you open it once, Easecan stays on your device. You can add exams, print answer sheets, scan and grade with no connection, and you can install it like any other app. Only linking a phone to a laptop requires one.' },
+  { q: 'Where are papers and scores stored?', a: 'They are stored in your browser, on your own device. Easecan has no accounts and uploads nothing. From the Records page you can download a backup of every exam, key and paper, and restore it on another device.' },
+  { q: 'What equipment do I need?', a: 'You need a printer for the answer sheets and any phone, tablet or laptop with a camera and a current browser. Hold the camera above one sheet at a time, in good light and at any angle.' },
+  { q: 'Which exam files can I open?', a: 'Easecan opens Word (.docx and .doc), PDF, OpenDocument (.odt) and Rich Text (.rtf) files with numbered questions and lettered choices. A scanned PDF contains only a picture of the page, so open the original file or set up the exam by hand.' },
+  { q: 'Which paper sizes can I print on?', a: 'Long bond and A4 print one, two or four answer sheets to a page. Short bond prints one or two.' },
 ];
 
 export default function Landing() {
@@ -45,19 +45,13 @@ export default function Landing() {
   const [installed, setInstalled] = useState(false);
   const [faq, setFaq] = useState<number | null>(0);
   const [paused, setPaused] = useState(false);
+  useSiteScrollbar();
   const ctl = useRef({ loops: [] as Loop[], paused: false, scrolling: false, measure: () => {} });
   /** play the loops that are on screen, unless the page is scrolling or the visitor paused them */
   const sync = () => {
     const c = ctl.current;
     for (const l of c.loops) for (const a of l.anims) { if (l.on && !c.paused && !c.scrolling) a.play(); else a.pause(); }
   };
-
-  // html.lp-on styles the page scrollbar while the landing page is open (see landing.css: a class, not body:has(.lp))
-  useEffect(() => {
-    const html = document.documentElement;
-    html.classList.add('lp-on');
-    return () => html.classList.remove('lp-on');
-  }, []);
 
   useEffect(() => {
     const on = (e: Event) => { e.preventDefault(); setInstall(e as InstallEvent); };
@@ -162,7 +156,7 @@ export default function Landing() {
       const makers: { target: Element | null; card: number; make: () => Anim[]; rest: number }[] = [
         { target: el.querySelector('.st-mock[data-i="0"]'), card: 0, make: m.keyLoop, rest: 6500 },
         { target: el.querySelector('.st-mock[data-i="1"]'), card: 1, make: m.shadeLoop, rest: 10500 },
-        { target: el.querySelector('.st-mock[data-i="2"]'), card: 2, make: m.scanLoop, rest: 4700 },
+        { target: el.querySelector('.st-mock[data-i="2"]'), card: 2, make: m.scanLoop, rest: 4000 },
       ];
       const build = (k: (typeof makers)[number]) => {
         let anims: Anim[] = [];
@@ -187,7 +181,6 @@ export default function Landing() {
       const reveals: { target: Element | null; make: () => unknown }[] = [
         { target: el.querySelector('#how'), make: m.howReveal },
         { target: el.querySelector('.st-stack'), make: m.cardsReveal },
-        { target: el.querySelector('#pricing'), make: m.priceReveal },
         { target: el.querySelector('#faq'), make: m.faqReveal },
         { target: el.querySelector('.lp-end'), make: m.endReveal },
       ];
@@ -225,7 +218,7 @@ export default function Landing() {
         </div>
         <div className="wrap">
           <HeroStage>
-            <button type="button" className="lp-pause" onClick={togglePause} aria-pressed={paused} aria-label={paused ? 'Play the animations' : 'Pause the animations'}>
+            <button type="button" className="lp-pause" onClick={togglePause} aria-pressed={paused} aria-label={paused ? 'Play the animations' : 'Pause the animations'} data-tip={paused ? 'Play' : 'Pause'}>
               <HIcon name={paused ? 'play' : 'pause'} size={17} />
             </button>
           </HeroStage>
@@ -255,44 +248,21 @@ export default function Landing() {
         </div>
       </section>
 
-      <section id="pricing" className="lp-price" aria-labelledby="price-h">
-        <div className="wrap">
-          <div className="pr-head">
-            <h2 id="price-h" className="lp-h2">Plans for one class or a whole school</h2>
-            <p>Prices are coming soon. The grader is open to use while we set them.</p>
-          </div>
-          <div className="pr-grid">
-            {PLANS.map(p => (
-              <article key={p.n} className={`pc${p.pop ? ' feat' : ''}`}>
-                {p.pop && <SketchBox seed={120} r={20} amp={1.3} over={34} />}
-                {p.pop && <p className="pc-flag"><span className="hand">Most popular</span><Arrow className="pc-arr" w={70} h={46} seed={122} pts={[[4, 10], [30, 6], [54, 16], [62, 40]]} /></p>}
-                <h3>{p.n}</h3>
-                <p className="pc-d">{p.d}</p>
-                <p className="pc-price">Coming soon</p>
-                <Link href="/grade/" className={`lb ${p.pop ? 'clay' : 'paper'}`}>Open the grader</Link>
-                {p.pop ? <SketchRule seed={121} className="pc-rule" /> : <hr className="pc-rule" />}
-                <ul>{p.f.map(x => <li key={x}><HIcon name="check" size={17} />{x}</li>)}</ul>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
-
       <section id="faq" className="wrap lp-faq" aria-labelledby="faq-h">
         <div className="faq-side">
           <h2 id="faq-h" className="lp-h2">Questions teachers ask</h2>
-          <p>Still unsure? Try the grader on one quiz. Nothing leaves your phone.</p>
+          <p>To see how it suits your class, grade one quiz with it. No account is needed.</p>
         </div>
         <dl className="faq-list">
           <div className="faq-top"><SketchRule seed={49} /></div>
-          {FAQ.map(([q, a], i) => {
+          {FAQ.map(({ q, a, steps, end, more }, i) => {
             const on = faq === i;
             return (
               <div key={q} className="faq-row" data-on={on || undefined}>
                 <dt><button type="button" aria-expanded={on} aria-controls={`faq-${i}`} onClick={() => setFaq(on ? null : i)}>{q}
                   <svg className="faq-ico" viewBox="0 0 20 20" aria-hidden><path d="M3.6 10.3c4.3-.5 8.6-.4 12.9 0" /><path className="fi-v" d="M10.2 3.5c-.3 4.4-.2 8.7.1 13" /></svg>
                 </button></dt>
-                <dd className="faq-a" id={`faq-${i}`} aria-hidden={!on}><div><p>{a}</p></div></dd>
+                <dd className="faq-a" id={`faq-${i}`} aria-hidden={!on}><div><div className="faq-t"><p>{a}</p>{steps && <ol>{steps.map(s => <li key={s}>{s}</li>)}</ol>}{end && <p>{end}</p>}{more && <p><Link href={more[1]} className="faq-more" tabIndex={on ? undefined : -1}>{more[0]}</Link></p>}</div></div></dd>
                 <div className="faq-rule"><SketchRule seed={50 + i} /></div>
               </div>
             );
@@ -300,8 +270,7 @@ export default function Landing() {
         </dl>
       </section>
 
-      <div className="lp-end">
-        <i className="end-glow" aria-hidden />
+      <SiteFooter>
         <EndDoodles />
         <section className="wrap end-cta" aria-labelledby="end-h">
           <h2 id="end-h">Try it on your next quiz.</h2>
@@ -311,18 +280,7 @@ export default function Landing() {
             {!installed && install && <button type="button" className="lb line" onClick={doInstall}><HIcon name="download" size={18} />Install the app</button>}
           </div>
         </section>
-        <footer className="end-f">
-          <div className="wrap end-foot">
-            <div className="ef-rule"><SketchRule seed={18} /></div>
-            <div className="ef-brand"><Logo h={24} /><p>Answer sheets and phone checking for multiple-choice tests.</p></div>
-            <nav className="ef-cols" aria-label="Footer">
-              <div><b>Grader</b><Link href="/grade/">Your exams</Link><a href="#how">How it works</a><a href="#pricing">Pricing</a></div>
-              <div><b>Help</b><a href="#faq">Questions</a></div>
-            </nav>
-          </div>
-          <div className="wrap ef-bottom"><span><HIcon name="lock" size={15} />Your papers never leave this browser.</span><span><HIcon name="offline" size={15} />Works offline</span></div>
-        </footer>
-      </div>
+      </SiteFooter>
     </div>
   );
 }

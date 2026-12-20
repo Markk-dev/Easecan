@@ -1,7 +1,8 @@
 'use client';
-/* The sheet reader, off the page: a worker when the browser allows one, otherwise the same code on the page.
-   track() looks at a small, cut-down camera frame for where the sheet is, ten times a second. scan() reads one whole
-   sheet at full size, once, when it is steady. A frame is an ImageBitmap where the browser can cut and shrink the
+/* The sheet reader, off the page: in workers when the browser allows them, otherwise the same code on the page.
+   track() looks at a small, cut-down camera frame for where the sheet is, many times a second. scan() reads one whole
+   sheet at full size when it is steady, in a worker of its own, so the outline does not stop while a frame is read (a
+   phone with only two cores shares one). A frame is an ImageBitmap where the browser can cut and shrink the
    camera's picture on the GPU (its pixels are then read in the worker, never on the page), else ImageData. */
 import type { ScanResult, Track } from '@/lib/omr/scan';
 import type { SheetLayout } from '@/lib/omr/sheet';
@@ -13,8 +14,8 @@ export type Reader = {
   close: () => void;
 };
 
-export function makeReader(): Reader {
-  try {
+/** one worker and its questions still unanswered */
+function makeDesk() {
     const w = new Worker(new URL('../../lib/omr/worker.ts', import.meta.url));
     let seq = 0; let sent: SheetLayout | null = null;
     const wait = new Map<number, (r: unknown) => void>(); const fail = new Map<number, (e: Error) => void>();
@@ -32,10 +33,16 @@ export function makeReader(): Reader {
       if ('bitmap' in f) w.postMessage({ kind, bitmap: f.bitmap, w: f.w, h: f.h, layout: L, seq: s, ...extra }, [f.bitmap]);
       else w.postMessage({ kind, frame: f.img.data.buffer, w: f.img.width, h: f.img.height, layout: L, seq: s, ...extra }, [f.img.data.buffer as ArrayBuffer]);
     });
+    return { post, close: () => w.terminate() };
+}
+
+export function makeReader(): Reader {
+  try {
+    const eye = makeDesk(); const desk = (navigator.hardwareConcurrency || 4) > 2 ? makeDesk() : eye;
     return {
-      track: (f, layout, pass) => post<Track>('track', f, layout, { pass }),
-      scan: (f, layout) => post<ScanResult>('scan', f instanceof ImageData ? { img: f } : f, layout),
-      close: () => w.terminate(),
+      track: (f, layout, pass) => eye.post<Track>('track', f, layout, { pass }),
+      scan: (f, layout) => desk.post<ScanResult>('scan', f instanceof ImageData ? { img: f } : f, layout),
+      close: () => { eye.close(); if (desk !== eye) desk.close(); },
     };
   } catch {
     const gray = async (f: Frame) => {
@@ -64,6 +71,3 @@ export function beep(ok = true) {
     navigator.vibrate?.(ok ? 30 : [20, 40, 20]);
   } catch { /* sound is optional */ }
 }
-
-/** the marks a read found, as one string: two reads of the same sheet give the same string */
-export const sigOf = (r: ScanResult) => r.answers.map(a => a.marked.join('') + (a.status === 'unreadable' ? '!' : '')).join('|');

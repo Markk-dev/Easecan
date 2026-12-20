@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import Ico, { IcoName } from '@/components/icons';
 
@@ -17,15 +17,9 @@ export function LogoMark({ size = 26, className }: { size?: number; className?: 
   );
 }
 
-/** Brand: the name set in the display serif, with a teacher's tick in clay tucked after it. The tile above (LogoMark)
-    stays for the app icon and the browser tab. */
+/** Brand: the name in a teacher's handwriting. The tile above (LogoMark) stays for the app icon and the browser tab. */
 export function Logo({ h = 24 }: { h?: number }) {
-  return (
-    <span className="brand-word" style={{ fontSize: Math.max(17, Math.round(h * 0.88)) }}>
-      Easecan
-      <svg className="brand-tick" viewBox="0 0 16 14" aria-hidden focusable="false"><path d="M1.9 7.9c1.4 1 2.6 2.2 3.5 3.6 2.4-4 5.3-7.2 8.9-9.8" /></svg>
-    </span>
-  );
+  return <span className="brand-word" style={{ fontSize: Math.round(h * 1.3) }}>Easecan</span>;
 }
 
 /** A pen stroke under a nav link: it draws itself in on hover and stays under the page you are on. Three strokes, so
@@ -35,27 +29,50 @@ export function Ink({ i = 0 }: { i?: number }) {
   return <svg className="ink-ul" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden focusable="false"><path d={INK[i % 3]} pathLength={1} /></svg>;
 }
 
-/** The landing page's header: the name on the left, the page's three parts in the middle, the main action on the
-    right. It turns solid once the page scrolls. */
-function LandingNav() {
+/** the site's pages and the landing page's parts, in the header and the footer */
+export const SITE_LINKS = [
+  { href: '/#how', label: 'How it works' }, { href: '/accuracy/', label: 'Accuracy' },
+  { href: '/pricing/', label: 'Pricing' }, { href: '/#faq', label: 'Questions' },
+];
+const SITE = ['/', '/accuracy/', '/pricing/'];
+
+/** The site's header, on the landing page and the pages beside it: the name on the left, the links in the middle, the main
+    action on the right. On a phone the links are behind a menu button. It turns solid once the page scrolls. */
+function SiteNav({ at }: { at: string }) {
   const [scrolled, setScrolled] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const bar = useRef<HTMLElement>(null);
   useEffect(() => {
     let top = false;
     const on = () => { const s = window.scrollY > 12; if (s !== top) { top = s; setScrolled(s); } };
     on(); window.addEventListener('scroll', on, { passive: true });
     return () => window.removeEventListener('scroll', on);
   }, []);
+  useEffect(() => {
+    if (!menu) return;
+    const out = (e: Event) => { if (!bar.current?.contains(e.target as Node)) setMenu(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { setMenu(false); bar.current?.querySelector<HTMLElement>('.lp-burger')?.focus(); } };
+    document.addEventListener('pointerdown', out); document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('pointerdown', out); document.removeEventListener('keydown', key); };
+  }, [menu]);
+  // on the landing page its own parts are plain links, which glide there (app/page.tsx); from elsewhere they open it
+  const link = (l: (typeof SITE_LINKS)[number], i: number, cls: string) => {
+    const p = { className: cls, onClick: () => setMenu(false), 'aria-current': l.href === at ? ('page' as const) : undefined, children: <>{l.label}<Ink i={i} /></> };
+    return at === '/' && l.href.startsWith('/#') ? <a key={l.href} href={l.href} {...p} /> : <Link key={l.href} href={l.href} {...p} />;
+  };
   return (
-    <header className="lp-nav" data-scrolled={scrolled}>
+    <header className="lp-nav" data-scrolled={scrolled || menu} ref={bar}>
       <div className="wrap lp-nav-in">
         <Link href="/" className="brand" aria-label="Easecan home"><Logo h={26} /></Link>
-        <nav className="lp-links" aria-label="Page">
-          <a href="/#how" className="lp-nl">How it works<Ink i={0} /></a>
-          <a href="/#pricing" className="lp-nl">Pricing<Ink i={1} /></a>
-          <a href="/#faq" className="lp-nl">Questions<Ink i={2} /></a>
-        </nav>
-        <div className="lp-nav-end"><Link href="/grade/" className="lb clay sm">Grade a test</Link></div>
+        <nav className="lp-links" aria-label="Site">{SITE_LINKS.map((l, i) => link(l, i, 'lp-nl'))}</nav>
+        <div className="lp-nav-end">
+          <Link href="/grade/" className="lb clay sm">Grade a test</Link>
+          <button type="button" className="lp-burger" aria-expanded={menu} aria-controls="site-menu" aria-label={menu ? 'Close the menu' : 'Open the menu'} onClick={() => setMenu(m => !m)}>
+            <svg viewBox="0 0 24 24" aria-hidden focusable="false"><path d="M4 8.4c5.2-.5 10.6-.5 16-.1" /><path d="M4 15.8c5.3.4 10.7.4 16 0" /></svg>
+          </button>
+        </div>
       </div>
+      <nav id="site-menu" className="lp-menu" aria-label="Menu" data-open={menu || undefined} inert={!menu}><div><div className="wrap">{SITE_LINKS.map((l, i) => link(l, i, 'lp-ml'))}</div></div></nav>
     </header>
   );
 }
@@ -65,20 +82,18 @@ const APP_LINKS: { href: string; label: string; icon: IcoName; on: (p: string) =
   { href: '/grade/records/', label: 'Records', icon: 'records', on: p => p.startsWith('/grade/records/') },
 ];
 
-/** App navigation; on the landing page, the landing header. On a tablet or computer: the logo and the app's two pages on
-    the left, an open exam's sections in the middle (#nav-sections, filled by the exam page). On a phone the pages, or
+/** App navigation; on the site's pages, the site's header. On a tablet or computer: the logo on the left, an open exam's
+    sections in the middle (#nav-sections, filled by the exam page), the app's two pages on the right. On a phone the pages, or
     the exam's sections, sit in a dock at the bottom, in thumb reach. */
 export default function Nav() {
   const path = usePathname() || '/';
-  if (path === '/' || path === '/index.html') return <LandingNav />;
-  const cur = path.endsWith('/') ? path : path + '/';
+  const cur = path === '/index.html' ? '/' : path.endsWith('/') ? path : path + '/';
+  if (SITE.includes(cur)) return <SiteNav at={cur} />;
   if (cur.startsWith('/grade/link/')) {
     return (
       <nav className="nav app-nav" aria-label="Main">
         <div className="nav-in">
-          <div className="nav-left">
-            <Link href="/grade/" className="brand" aria-label="Easecan"><Logo h={24} /></Link>
-          </div>
+          <Link href="/grade/" className="brand" aria-label="Easecan"><Logo h={24} /></Link>
           <div id="nav-sections" className="nav-sections" />
         </div>
       </nav>
@@ -88,13 +103,11 @@ export default function Nav() {
     <>
       <nav className="nav app-nav" aria-label="Main">
         <div className="nav-in">
-          <div className="nav-left">
-            <Link href="/" className="brand" aria-label="Easecan home"><Logo h={24} /></Link>
-            <div className="nav-links">
-              {APP_LINKS.map((l, i) => <Link key={l.href} href={l.href} className="nav-link" aria-current={l.on(cur) ? 'page' : undefined}><span>{l.label}<Ink i={i + 1} /></span></Link>)}
-            </div>
-          </div>
+          <Link href="/" className="brand" aria-label="Easecan home"><Logo h={24} /></Link>
           <div id="nav-sections" className="nav-sections" />
+          <div className="nav-links">
+            {APP_LINKS.map((l, i) => <Link key={l.href} href={l.href} className="nav-link" aria-current={l.on(cur) ? 'page' : undefined}><span>{l.label}<Ink i={i + 1} /></span></Link>)}
+          </div>
         </div>
       </nav>
       <nav className="dock main-dock" aria-label="Main">

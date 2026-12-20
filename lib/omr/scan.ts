@@ -24,7 +24,15 @@ export interface ScanResult {
   answers: Answer[]; id: { value: string; status: Status[]; complete: boolean } | null;
   quality: { pxPerMm: number; readable: number; threshold: number; rowsLocked: number; ms: number };
   dots: { x: number; y: number; r: number; on: boolean; bad?: boolean }[];
+  /** what was measured on each row, before judging: several frames of one sheet are judged together (mergeReads) */
+  raws?: RowRaw[];
+  /** the name line as written, straightened, in grey; s: its pixels per mm */
+  strip?: Strip;
 }
+/** one printed row, as measured in one frame: per bubble how dark (fill), how much of it is dark (cover), in how many
+    separate light gaps (gaps), and how crisp its printed circle is (edges) */
+export type Strip = Gray & { s: number };
+export interface RowRaw { key: string; fills: number[]; covers: number[]; gaps: number[]; rPx: number; ok: boolean; offPaper: boolean; edges: number[]; rowEdge: number }
 
 export function toGray(rgba: Uint8ClampedArray | Uint8Array, w: number, h: number): Gray {
   const d = new Uint8Array(w * h);
@@ -316,13 +324,45 @@ export interface Track {
   ok: boolean;
   /** the outline through the four corner markers' outer corners, in frame pixels, even where some are out of view */
   quad: Pt[] | null;
-  /** the paper's own corners (the edges it was cut along), from the same fit: what the scanner outlines */
+  /** the paper's own corners: where the fit puts them, moved onto the edge seen in the picture (a sheet is never cut
+      quite true): what the scanner outlines */
   edge: Pt[] | null;
+  /** the middle of every corner mark in sight, to show the scanner is on to something before it has the whole sheet */
+  marks: Pt[];
   ids: number[]; seen: number; pxPerMm: number; paper: PaperId | null; ms: number;
 }
 let tracked: { key: string; L: SheetLayout } | null = null;
 const keyOf = (L: SheetLayout) => L.spec ? `${L.spec.paper}|${L.spec.idDigits}|${L.spec.questions.length}|${L.spec.title}` : `${L.w}x${L.h}`;
 const convex = (q: Pt[]) => { const s = q.map((p, i) => cross(p, q[(i + 1) % 4], q[(i + 2) % 4])); return s.every(v => v > 0) || s.every(v => v < 0); };
+/** The paper's outline moved onto the edge the camera sees: along each side, the place where bright paper drops to a
+    darker desk, within 4 mm of where the fit puts it. A side with no clear edge (an uncut page, a white desk) stays. */
+function seenEdge(g: Gray, q: Pt[], ppm: number): Pt[] {
+  const cx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, cy = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4; const R = ppm * 4, st = 0.5;
+  const sides = q.map((a, i): [Pt, Pt] => {
+    const b = q[(i + 1) % 4]; const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; const t: Pt = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+    let n: Pt = [t[1], -t[0]]; if (((a[0] + b[0]) / 2 - cx) * n[0] + ((a[1] + b[1]) / 2 - cy) * n[1] < 0) n = [-n[0], -n[1]];
+    const hits: [number, number][] = [];
+    for (let k = 0; k < 24; k++) {
+      const s = len * (0.05 + 0.9 * k / 23); const prof: number[] = [];
+      for (let u = -R; u <= R; u += st) prof.push(sample(g, a[0] + t[0] * s + n[0] * u, a[1] + t[1] * s + n[1] * u));
+      let best = 0, at = 0;
+      for (let j = 2; j < prof.length - 2; j++) { const d = (prof[j - 2] + prof[j - 1]) / 2 - (prof[j + 1] + prof[j + 2]) / 2; if (d > best) { best = d; at = j; } }
+      const inside = prof.slice(0, 4).reduce((x, y) => x + y, 0) / 4;
+      if (best > Math.max(12, inside * 0.09)) hits.push([s, -R + at * st]);
+    }
+    // a straight line through the hits, leaving out the ones that are off it
+    let use = hits; let m = 0, c = 0;
+    for (let it = 0; it < 3; it++) {
+      if (use.length < 12) return [a, t];
+      const ms = use.reduce((x, h) => x + h[0], 0) / use.length, mu = it ? use.reduce((x, h) => x + h[1], 0) / use.length : median(use.map(h => h[1]));
+      const sxx = use.reduce((x, h) => x + (h[0] - ms) ** 2, 0); m = it ? use.reduce((x, h) => x + (h[0] - ms) * (h[1] - mu), 0) / (sxx || 1) : 0; c = mu - m * ms;
+      const tol = ppm * (it ? 0.7 : 1.6); use = hits.filter(h => Math.abs(h[1] - (m * h[0] + c)) < tol);
+    }
+    if (use.length < 13 || Math.abs(m) > 0.04) return [a, t];
+    return [[a[0] + n[0] * c, a[1] + n[1] * c], [t[0] + n[0] * m, t[1] + n[1] * m]];
+  });
+  return q.map((p, i) => { const x = intersect(sides[(i + 3) % 4], sides[i]); return x && Math.hypot(x[0] - p[0], x[1] - p[1]) < R * 1.8 ? x : p; });
+}
 /** One look at a small camera frame. One quick pass for markers (the next frame tries the low-contrast pass when this
     one finds no sheet), then only the markers that sit where one sheet's markers sit: a homography fitted to pairs of
     them has to agree with every marker it keeps, so a filled bubble that happens to decode as a marker, or the next
@@ -332,7 +372,7 @@ export function trackSheet(g: Gray, L: SheetLayout, pass = 0): Track {
   const found = pass % 2 === 0
     ? findOnGray(g, g, 1, Math.max(25, Math.round(side / 9)) | 1, 0.16, 10)
     : findOnGray(g, g, 1, Math.max(17, Math.round(side / 18)) | 1, 0.09, 6);
-  const none = (): Track => ({ ok: false, quad: null, edge: null, ids: [], seen: found.length, pxPerMm: 0, paper: null, ms: Date.now() - t0 });
+  const none = (): Track => ({ ok: false, quad: null, edge: null, marks: found.slice(0, 8).map(markerCenter), ids: [], seen: found.length, pxPerMm: 0, paper: null, ms: Date.now() - t0 });
   if (found.length < 2) return none();
   const key = keyOf(L); const centre: Pt = [g.w / 2, g.h / 2];
   let use = tracked && tracked.key === key ? tracked.L : L;
@@ -350,7 +390,8 @@ export function trackSheet(g: Gray, L: SheetLayout, pass = 0): Track {
   const m = side * 0.015, inside = quad.every(p => p[0] > -m && p[1] > -m && p[0] < g.w + m && p[1] < g.h + m);
   return {
     ok: sane && inside && ids.length >= 4 && ids.some(i => i >= 5) && ids.some(i => i <= 4), quad: sane ? quad : null,
-    edge: sane ? ([[0, 0], [use.w, 0], [use.w, use.h], [0, use.h]] as Pt[]).map(p => apply(fm!.h, p)) : null, ids, seen: found.length,
+    edge: sane ? seenEdge(g, ([[0, 0], [use.w, 0], [use.w, use.h], [0, use.h]] as Pt[]).map(p => apply(fm!.h, p)), scaleAt(fm.h, [use.w / 2, use.h / 2])) : null,
+    marks: fm.used.map(markerCenter), ids, seen: found.length,
     pxPerMm: scaleAt(fm.h, [use.w / 2, use.h / 2]), paper: use.spec?.paper ?? null, ms: Date.now() - t0,
   };
 }
@@ -482,6 +523,8 @@ export function scanSheet(input: Gray, inputLayout: SheetLayout, opt: { found?: 
 
   // work at about 9 px per mm: enough for 3 mm bubbles, and fast on 12 MP photos
   const pxmm0 = median(fm.used.map(m => m.size / L.markers[m.id].s));
+  // smaller than this a bubble is a few pixels wide and a wrong answer can pass for a sure one (tests/compare.ts distance)
+  if (pxmm0 < 1.8) return empty('The sheet is too small in the photo. Take it from closer.', fm.used);
   const k = Math.max(1, Math.floor(pxmm0 / 9)); const g = shrink(input, k);
   const toG = (h: H): H => { const s = 1 / k, o = -(k - 1) / (2 * k); return [h[0] * s + h[6] * o, h[1] * s + h[7] * o, h[2] * s + h[8] * o, h[3] * s + h[6] * o, h[4] * s + h[7] * o, h[5] * s + h[8] * o, h[6], h[7], h[8]].map((v, _, a) => v / a[8]); };
   let h = toG(fm.h);
@@ -563,7 +606,7 @@ export function scanSheet(input: Gray, inputLayout: SheetLayout, opt: { found?: 
   const paperAt = (x: number, y: number) => { let s = 0, w = 0; mLight.forEach(m => { const d2 = (m.x - x) ** 2 + (m.y - y) ** 2 + 25; s += m.v / d2; w += 1 / d2; }); return s / w; };
   const DIAG = [45, 135, 225, 315].flatMap(a => [a - 10, a, a + 10]).map(a => a * Math.PI / 180);
 
-  type Raw = { key: string; fills: number[]; covers: number[]; gaps: number[]; pts: Pt[]; rPx: number; ok: boolean; offPaper: boolean; edges: number[]; rowEdge: number };
+  type Raw = RowRaw & { pts: Pt[] };
   const raws: Raw[] = allRows.map(row => {
     const geo = geoOf(h, row); if (!geo) return { key: row.key, fills: [], covers: [], gaps: [], pts: [], rPx: 0, ok: false, offPaper: true, edges: [], rowEdge: 0 };
     const tr = rowLock.get(row.key) || { dx: 0, dy: 0, s: 0 };
@@ -614,6 +657,48 @@ export function scanSheet(input: Gray, inputLayout: SheetLayout, opt: { found?: 
     return { key: row.key, fills, covers, gaps, pts, rPx: geo.rPx, ok: !offPaper, offPaper, edges, rowEdge };
   });
 
+  const { answers, id, T, okRows } = judge(raws, L);
+  const dots: ScanResult['dots'] = [];
+  const toImg = (p: Pt): Pt => [p[0] * k + (k - 1) / 2, p[1] * k + (k - 1) / 2];
+  const got = new Map(answers.map(a => ['q' + a.q, a.marked]));
+  const label = new Map(allRows.map(r => [r.key, r.bubbles.map(b => b.l)]));
+  raws.forEach(r => {
+    if (!got.has(r.key)) return;
+    r.pts.forEach((p, i) => { const q = toImg(p); dots.push({ x: q[0], y: q[1], r: r.rPx * k, on: okRows.has(r.key) && got.get(r.key)!.includes(label.get(r.key)![i]), ...(okRows.has(r.key) ? {} : { bad: true }) }); });
+  });
+
+  const readable = readableOf(answers);
+  // most rows out of reach and not one mark in the rest: the grid is lying beside the answers, and those rows are not blanks
+  const missed = readable < 0.5 && !answers.some(a => a.marked.length);
+  return {
+    ok: readable > 0 && !missed, reason: !readable ? 'The answer area is not in the photo.' : missed ? 'The answers could not be lined up. Take the photo again, closer and from straight above.' : undefined,
+    markers: fm.used,
+    missing: L.markers.map(m => m.id).filter(i => !fm.used.some(f => f.id === i)),
+    h: fm.h,
+    detectedPaper: resolved.switched ? L.spec.paper : undefined,
+    answers, id, dots,
+    raws: raws.map(({ key, fills, covers, gaps, rPx, ok, offPaper, edges, rowEdge }) => ({ key, fills, covers, gaps, rPx, ok, offPaper, edges, rowEdge })),
+    strip: stripOf(g, h, L),
+    quality: { pxPerMm: pxmm0, readable, threshold: +T.toFixed(3), rowsLocked: locked.size, ms: Date.now() - t0 },
+  };
+}
+
+const readableOf = (answers: Answer[]) => answers.filter(a => a.status !== 'unreadable').length / Math.max(1, answers.length);
+/** the name line cut out and straightened, at most 4 pixels per mm */
+function stripOf(g: Gray, h: H, L: SheetLayout): Strip | undefined {
+  const n = L.name; if (!n) return undefined;
+  const s = Math.min(4, scaleAt(h, [n.x + n.w / 2, n.y + n.h / 2])); if (!(s > 1.5)) return undefined;
+  const w = Math.round(n.w * s), hh = Math.round(n.h * s), d = new Uint8Array(w * hh);
+  for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) {
+    const p = apply(h, [n.x + (x + 0.5) / s, n.y + (y + 0.5) / s]); const v = sample(g, p[0], p[1]);
+    d[y * w + x] = Number.isNaN(v) ? 255 : v;
+  }
+  return { w, h: hh, d, s };
+}
+
+/** From what was measured to answers: which rows can be trusted, how dark "filled" is on this sheet, and what each mark is. */
+function judge(measured: RowRaw[], L: SheetLayout) {
+  type Raw = RowRaw; const raws = measured.map(r => ({ ...r }));
   // printed circles check (use question rows to establish sheet-wide printed circle contrast so unprinted ID rows don't skew medRow)
   const qOk = raws.filter(r => r.key.startsWith('q') && r.ok);
   const okPool = qOk.length >= 3 ? qOk : raws.filter(r => r.ok);
@@ -648,17 +733,28 @@ export function scanSheet(input: Gray, inputLayout: SheetLayout, opt: { found?: 
   const FULL_COVER = 0.66, SHARP_R = 7.5;
   const marked = all.filter(v => v >= T).sort((a, b) => a - b);
   const typical = marked.length >= 4 ? quantile(marked, 0.75) : Math.max(hi, 0.85);
-  const faintAt = Math.max(0.20, lo + 0.11);
+  // On a paper shaded lightly all over, a mark is judged against that paper's own marks, not against an ordinary pencil:
+  // its palest answers would otherwise pass for blanks. A paper with next to no marks at all may be paler still, so there
+  // any whole circle that stands out from the empty ones is flagged.
+  const pale = marked.length < 4;
+  const faintAt = pale ? Math.max(0.08, lo + 0.08) : Math.min(Math.max(0.20, lo + 0.11), Math.max(0.12, lo + 0.1, typical * 0.55));
+  const fillAt = Math.min(T + 0.1, typical * 0.8);
   type Kind = 'fill' | 'light' | 'stray' | 'clean';
   const kindOf = (r: Pick<Raw, 'fills' | 'covers' | 'gaps' | 'rPx'>, i: number): Kind => {
     const f = r.fills[i]; if (!(f >= faintAt)) return 'clean';
+    if (f < 0.2 && !(r.covers[i] >= 0.9 && r.gaps[i] === 0)) return 'clean'; // smudges and print, unless it is a whole even circle
     const rel = f / typical;
     // shape is only trusted while the bubble is big enough in the photo; darkness counts at every size, since a blurred
     // cross can look round but stays lighter than a fill
     if (r.rPx >= SHARP_R && !(r.covers[i] >= FULL_COVER && r.gaps[i] <= 1)) return rel >= 0.85 && r.covers[i] >= 0.75 ? 'light' : 'stray';
     // a whole, even circle of ink, seen sharp: a student with a lighter pencil than the darkest on the sheet. A cross or a
     // line never covers the circle without gaps, so it is still an answer at 70% of the typical darkness
-    if (r.rPx >= SHARP_R && r.covers[i] >= 0.9 && r.gaps[i] === 0 && f >= T + 0.1 && rel >= 0.7) return 'fill';
+    if (r.rPx >= SHARP_R && r.covers[i] >= 0.9 && r.gaps[i] === 0) {
+      if (f >= fillAt && rel >= 0.7) return 'fill';
+      // lighter still, but shaded edge to edge: it counts as the answer and is flagged for a look. What an eraser leaves
+      // is about a third as dark as a fill, so it stays out
+      if (rel >= 0.42) return 'light';
+    }
     return f >= T && rel >= 0.85 ? 'fill' : rel >= 0.6 ? 'light' : 'stray';
   };
   const decide = (r: Pick<Raw, 'fills' | 'covers' | 'gaps' | 'rPx'>, labels: string[]): { marked: string[]; status: Status; conf: number } => {
@@ -669,35 +765,35 @@ export function scanSheet(input: Gray, inputLayout: SheetLayout, opt: { found?: 
     if (fill.length > 1) {
       const f1 = fills[fill[0]], f2 = fills[fill[1]];
       if (f1 - f2 >= 0.22 && f2 < Math.max(T + 0.05, f1 * 0.55)) return { marked: [labels[fill[0]]], status: 'erased', conf: Math.min(1, (f1 - f2) / 0.5) };
-      return { marked: fill.slice().sort((a, b) => a - b).map(i => labels[i]), status: 'multi', conf: 1 };
+      // the lighter ones beside them belong to the answer too when they are in the same hand
+      const also = light.filter(j => fills[j] >= Math.max(T, f1 * 0.55));
+      return { marked: [...fill, ...also].sort((a, b) => a - b).map(i => labels[i]), status: 'multi', conf: also.length || light.length || stray.length ? 0.5 : 1 };
     }
     if (fill.length === 1) {
       const i = fill[0], conf = Math.min(1, (fills[i] - Math.max(T, rest(i))) / 0.3 + 0.3);
       const second = light.filter(j => fills[j] >= T);
-      // a second mark at least about half as dark is a second answer; a much lighter one is what is left of an erasure
-      if (second.length) return fills[second[0]] >= Math.max(T + 0.05, fills[i] * 0.55)
-        ? { marked: [i, ...second.filter(j => fills[j] >= Math.max(T + 0.05, fills[i] * 0.55))].sort((a, b) => a - b).map(j => labels[j]), status: 'multi', conf: 0.6 }
+      // two answers in one hand are about equally dark; a clearly lighter second mark is what is left of an erasure. A
+      // student with a light pencil erases to more than half of what they shade, so half as dark is not enough
+      const two = Math.max(T + 0.05, fills[i] * 0.68);
+      if (second.length) return fills[second[0]] >= two
+        ? { marked: [i, ...second.filter(j => fills[j] >= two)].sort((a, b) => a - b).map(j => labels[j]), status: 'multi', conf: 0.6 }
         : { marked: [labels[i]], status: 'erased', conf };
       if (stray.some(j => fills[j] >= T)) return { marked: [labels[i]], status: 'stray', conf };
+      // another whole circle a third as dark: an erasure most likely, but a glare can pale the real answer to that, so look
+      if (fills.some((v, j) => j !== i && v >= Math.max(0.1, lo + 0.08) && v >= fills[i] * 0.35 && r.covers[j] >= 0.75 && r.gaps[j] <= 1)) return { marked: [labels[i]], status: 'erased', conf };
       return { marked: [labels[i]], status: 'ok', conf };
     }
-    if (light.length > 1 && fills[light[1]] >= T && fills[light[0]] - fills[light[1]] < 0.22) return { marked: light.filter(j => fills[j] >= T).sort((a, b) => a - b).map(j => labels[j]), status: 'multi', conf: 0.5 };
+    if (light.length > 1 && fills[light[1]] >= T && fills[light[0]] - fills[light[1]] < 0.22 && fills[light[1]] >= fills[light[0]] * 0.68) return { marked: light.filter(j => fills[j] >= T).sort((a, b) => a - b).map(j => labels[j]), status: 'multi', conf: 0.5 };
     if (light.length && fills[light[0]] - rest(light[0]) >= 0.13) return { marked: [labels[light[0]]], status: stray.length ? 'stray' : 'faint', conf: (fills[light[0]] - rest(light[0])) / 0.4 };
     if (stray.length || light.length) return { marked: [], status: 'stray', conf: 0 };
     return { marked: [], status: 'blank', conf: Math.min(1, (T - Math.max(0, ...fills)) / 0.2) };
   };
 
-  const dots: ScanResult['dots'] = [];
   const raw = new Map(raws.map(r => [r.key, r]));
-  const toImg = (p: Pt): Pt => [p[0] * k + (k - 1) / 2, p[1] * k + (k - 1) / 2];
   const answers: Answer[] = L.rows.map(row => {
     const r = raw.get('q' + row.q)!; const labels = row.bubbles.map(b => b.l);
-    if (!r.ok) {
-      r.pts.forEach(p => { const q = toImg(p); dots.push({ x: q[0], y: q[1], r: r.rPx * k, on: false, bad: true }); });
-      return { q: row.q, marked: [], status: 'unreadable', fills: r.fills, conf: 0 };
-    }
+    if (!r.ok) return { q: row.q, marked: [], status: 'unreadable', fills: r.fills, conf: 0 };
     const d = decide(r, labels);
-    r.pts.forEach((p, i) => { const q = toImg(p); dots.push({ x: q[0], y: q[1], r: r.rPx * k, on: d.marked.includes(labels[i]) }); });
     return { q: row.q, fills: r.fills.map(v => +v.toFixed(3)), ...d };
   });
 
@@ -717,23 +813,77 @@ export function scanSheet(input: Gray, inputLayout: SheetLayout, opt: { found?: 
         if (!r.ok) { st.push('unreadable'); value += '?'; return; }
         const d = decide(r, row.bubbles.map(b => b.l)); st.push(d.status);
         value += d.marked.length === 1 ? d.marked[0] : d.status === 'blank' ? ' ' : '?';
-        r.pts.forEach((p, i) => { const q = toImg(p); dots.push({ x: q[0], y: q[1], r: r.rPx * k, on: d.marked.includes(row.bubbles[i].l) }); });
       });
       value = value.replace(/\s+$/, '');
       id = { value, status: st, complete: !!value && !/[?\s]/.test(value) };
     }
   }
 
-  const readable = answers.filter(a => a.status !== 'unreadable').length / Math.max(1, answers.length);
-  return {
-    ok: readable > 0, reason: readable ? undefined : 'The answer area is not in the photo.',
-    markers: fm.used,
-    missing: L.markers.map(m => m.id).filter(i => !fm.used.some(f => f.id === i)),
-    h: fm.h,
-    detectedPaper: resolved.switched ? L.spec.paper : undefined,
-    answers, id, dots,
-    quality: { pxPerMm: pxmm0, readable, threshold: +T.toFixed(3), rowsLocked: locked.size, ms: Date.now() - t0 },
+  return { answers, id, T, okRows: new Set(raws.filter(r => r.ok).map(r => r.key)) };
+}
+
+/* ---------- several frames of one sheet ---------- */
+const middle = (v: number[]) => { const s = v.filter(x => !Number.isNaN(x)).sort((a, b) => a - b); const n = s.length; return n ? (n % 2 ? s[n >> 1] : (s[n / 2 - 1] + s[n / 2]) / 2) : NaN; };
+/** Two or three frames of the same sheet, judged as one: every bubble takes the middle of what the frames measured, so a
+    glint, a blur or a shadow in one of them cannot change an answer. A row one frame could not read is taken from the
+    frames that could. */
+export function mergeReads(reads: ScanResult[], layout: SheetLayout): ScanResult {
+  const rs = reads.filter(r => r.ok && r.raws?.length);
+  if (rs.length < 2) return rs[0] || reads[0];
+  const best = rs.reduce((a, b) => (b.quality.readable * 100 + b.quality.pxPerMm > a.quality.readable * 100 + a.quality.pxPerMm ? b : a));
+  const by = rs.map(r => new Map(r.raws!.map(x => [x.key, x])));
+  const raws = best.raws!.map((r): RowRaw => {
+    const all = by.map(m => m.get(r.key)).filter((x): x is RowRaw => !!x && x.fills.length === r.fills.length); const ok = all.filter(x => x.ok); const use = ok.length ? ok : all;
+    if (use.length < 2) return use[0] || r;
+    const each = (f: (x: RowRaw) => number[]) => r.fills.map((_, i) => middle(use.map(x => f(x)[i])));
+    return { key: r.key, fills: each(x => x.fills), covers: each(x => x.covers), gaps: each(x => x.gaps).map(Math.floor), edges: each(x => x.edges),
+      rPx: middle(use.map(x => x.rPx)), rowEdge: middle(use.map(x => x.rowEdge)), ok: ok.length > 0, offPaper: !ok.length };
+  });
+  const { answers, id, T } = judge(raws, layout); const readable = readableOf(answers);
+  return { ...best, ok: readable > 0, answers, id, raws, quality: { ...best.quality, readable, threshold: +T.toFixed(3) } };
+}
+/** the answers a frame leaves in doubt: a mark that is not plainly a fill, or a row that could not be read */
+export const doubts = (r: ScanResult) => r.answers.filter(a => (a.status !== 'ok' && a.status !== 'blank') || a.conf < 0.6).length;
+
+const sure = (a: Answer) => (a.status === 'ok' || a.status === 'blank') && a.conf >= 0.6;
+/** Is this the paper just saved, or the next one? Answers alone cannot tell two perfect papers apart, so the name line
+    is compared too. 'other': an answer both reads are sure of differs, or the names do. 'same': the answers agree and so
+    does the handwriting. 'maybe': the answers agree and there is no name to go by. */
+export function comparePapers(a: Pick<ScanResult, 'answers' | 'strip'>, b: Pick<ScanResult, 'answers' | 'strip'>): 'other' | 'same' | 'maybe' {
+  const of = new Map(a.answers.map(x => [x.q, x]));
+  if (b.answers.some(y => { const x = of.get(y.q); return x && sure(x) && sure(y) && x.marked.join() !== y.marked.join(); })) return 'other';
+  const n = nameMatch(a.strip, b.strip); if (n === null) return 'maybe';
+  return n >= 0.86 ? 'same' : n <= 0.72 ? 'other' : 'maybe';
+}
+/** How alike two name lines are, from about 0.4 (other handwriting) to 1; null when neither has writing on it, 0 when
+    only one has. Both become a map of ink in cells of 0.7 mm, the printed line left out, and are compared at the best of
+    a few small shifts. */
+export function nameMatch(a?: Strip, b?: Strip): number | null {
+  if (!a || !b) return null;
+  const C = 0.7, W = Math.round(Math.min(a.w / a.s, b.w / b.s) / C), Hh = Math.round(Math.min(a.h / a.s, b.h / b.s) / C); if (W < 10 || Hh < 4) return null;
+  const ink = (g: Strip) => {
+    const m = new Float64Array(W * Hh), n = new Float64Array(W * Hh); const c = C * g.s;
+    const paper = quantile([...g.d].filter((_, i) => i % 7 === 0), 0.8);
+    for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) {
+      const i = Math.min(Hh - 1, Math.floor(y / c)) * W + Math.min(W - 1, Math.floor(x / c));
+      m[i] += Math.max(0, paper - g.d[y * g.w + x]) / Math.max(40, paper); n[i]++;
+    }
+    for (let i = 0; i < m.length; i++) m[i] /= Math.max(1, n[i]);
+    // the printed line, and any shade along a row: each row keeps only what stands out from its own middle
+    for (let y = 0; y < Hh; y++) { const row = m.subarray(y * W, y * W + W); const q = median([...row]); for (let x = 0; x < W; x++) row[x] = Math.max(0, row[x] - q - 0.03); }
+    return m;
   };
+  const A = ink(a), B = ink(b); const amount = (m: Float64Array) => { let s = 0; for (const v of m) if (v > 0.08) s++; return s * C * C; }; // mm² of ink
+  const ia = amount(A), ib = amount(B), wrote = 14;
+  if (ia < wrote && ib < wrote) return null;
+  if (Math.min(ia, ib) < wrote * 0.5 && Math.max(ia, ib) > wrote * 1.6) return 0;
+  let best = 0;
+  for (let dy = -2; dy <= 2; dy++) for (let dx = -3; dx <= 3; dx++) {
+    let ab = 0, aa = 0, bb = 0;
+    for (let y = Math.max(0, dy); y < Math.min(Hh, Hh + dy); y++) for (let x = Math.max(0, dx); x < Math.min(W, W + dx); x++) { const p = A[y * W + x], q = B[(y - dy) * W + x - dx]; ab += p * q; aa += p * p; bb += q * q; }
+    if (aa && bb) best = Math.max(best, ab / Math.sqrt(aa * bb));
+  }
+  return best;
 }
 
 /* ---------- scoring ---------- */

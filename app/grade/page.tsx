@@ -12,7 +12,7 @@ import { EXAM_ACCEPT, readExamFile } from '@/lib/omr/import';
 import { Folder, GKEYS, GradeExam, newExam, uid } from '@/lib/omr/store';
 import { shortFile, toast } from '@/lib/toast';
 import Panel from '@/components/grade/Panel';
-import { ALL, FolderPicker, FolderRows, folderName, inFolder, LOOSE, NewFolder } from '@/components/grade/Folders';
+import { ALL, FolderPicker, FolderRows, folderName, inFolder, LOOSE, NewFolder, useFolderDrag } from '@/components/grade/Folders';
 
 const xml = (s: string) => new DOMParser().parseFromString(s, 'application/xml');
 const VIEW = 'grade:view'; // the folder last open, kept on this device
@@ -25,7 +25,7 @@ export default function GradeHome() {
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [manual, setManual] = useState<{ count: number; choices: number; tf: number } | null>(null);
-  const [picking, setPicking] = useState(false); // the folder drawer (phone)
+  const [picking, setPicking] = useState(false); // the folder panel (phones and tablets)
   const [moving, setMoving] = useState<GradeExam | null>(null);
   const [renaming, setRenaming] = useState<Folder | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -46,13 +46,15 @@ export default function GradeHome() {
     const inIt = exams.filter(e => e.folder === f.id).map(e => e.id);
     setFolders(l => l.filter(x => x.id !== f.id));
     setExams(l => l.map(e => (e.folder === f.id ? { ...e, folder: undefined } : e)));
-    setView(ALL); setRenaming(null);
+    if (cur === f.id) setView(ALL);
+    setRenaming(null);
     toast('Folder deleted', {
       body: inIt.length ? `Its ${inIt.length} exam${inIt.length > 1 ? 's are' : ' is'} now in no folder.` : f.name,
       action: { label: 'Undo', run: () => { setFolders(l => [...l, f]); setExams(l => l.map(e => (inIt.includes(e.id) ? { ...e, folder: f.id } : e))); } },
     });
   };
   const move = (e: GradeExam, folder: string) => {
+    if (inFolder(folders, e.folder) === folder) { setMoving(null); return; }
     setExams(l => l.map(x => (x.id === e.id ? { ...x, folder: folder || undefined, updated: Date.now() } : x)));
     setMoving(null); toast.success(folder ? `Moved to ${folderName(folders, folder)}` : 'Taken out of its folder', shortFile(e.title, 40));
   };
@@ -81,6 +83,7 @@ export default function GradeHome() {
     open(newExam(blankExam('Untitled exam', parts.filter(p => p.count > 0)), undefined, target));
   };
   const curFolder = folders.find(f => f.id === cur) || null;
+  const drag = useFolderDrag({ folders, onDrop: move, onPress: setMoving });
   const day = (t: number) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
   return (
@@ -99,7 +102,7 @@ export default function GradeHome() {
 
       <div className="g-lib">
         <aside className="g-folders" aria-label="Folders">
-          <FolderRows folders={folders} counts={counts} value={cur} onPick={setView} all={exams.length} />
+          <FolderRows folders={folders} counts={counts} value={cur} onPick={setView} all={exams.length} onRename={setRenaming} onDelete={deleteFolder} />
           <NewFolder onAdd={name => setView(addFolder(name))} />
         </aside>
 
@@ -110,7 +113,12 @@ export default function GradeHome() {
             </button>
             <h2 className="g-lib-title">{folderName(folders, cur)}</h2>
             <span className="g-lib-count">{shown.length} exam{shown.length === 1 ? '' : 's'}</span>
-            {curFolder && <button className="btn ghost sm g-rename" onClick={() => setRenaming(curFolder)}><Ico n="pencil" s={16} />Rename</button>}
+            {curFolder && (
+              <span className="g-lib-acts">
+                <button className="btn ghost sm" onClick={() => setRenaming(curFolder)}><Ico n="pencil" s={16} />Rename</button>
+                <button className="btn ghost sm" onClick={() => deleteFolder(curFolder)}><Ico n="trash" s={16} />Delete folder</button>
+              </span>
+            )}
           </div>
 
           {manual && (
@@ -134,12 +142,12 @@ export default function GradeHome() {
               const left = e.exam.gradable - Object.keys(e.key).length;
               const f = inFolder(folders, e.folder);
               return (
-                <article key={e.id} className="g-card" style={{ animationDelay: `${i * 40}ms` }}>
+                <article key={e.id} className="g-card" data-held={drag.dragging === e.id || undefined} style={{ animationDelay: `${i * 40}ms` }}>
                   <div className="g-card-head">
                     <h3><Link href={`/grade/exam/?id=${e.id}`}>{e.title}</Link></h3>
                     <div className="g-card-acts">
-                      <button className="btn ghost icon sm" aria-label={`Move ${e.title} to a folder`} title="Move to a folder" onClick={() => setMoving(e)}><Ico n="folder" s={17} /></button>
-                      <button className="btn ghost icon sm" aria-label={`Remove ${e.title}`} title="Remove" onClick={() => remove(e)}><Ico n="trash" s={17} /></button>
+                      <button className="btn ghost icon sm g-grab" aria-label={`Move ${e.title} to a folder`} data-tip="Drag to a folder" {...drag.handle(e)}><Ico n="folder" s={17} /></button>
+                      <button className="btn ghost icon sm" aria-label={`Remove ${e.title}`} data-tip="Remove exam" onClick={() => remove(e)}><Ico n="trash" s={17} /></button>
                     </div>
                   </div>
                   {e.subtitle && <p className="g-card-sub">{e.subtitle}</p>}
@@ -158,23 +166,23 @@ export default function GradeHome() {
       <FolderPicker open={picking} onClose={() => setPicking(false)} title="Folders"
         folders={folders} counts={counts} value={cur} all={exams.length} onAdd={addFolder}
         onPick={id => { setView(id); setPicking(false); }}
-        footer={curFolder ? <button className="btn ghost" onClick={() => { setPicking(false); setRenaming(curFolder); }}><Ico n="pencil" s={17} />Rename {curFolder.name}</button> : undefined} />
+        onRename={f => { setPicking(false); setRenaming(f); }} onDelete={deleteFolder} />
       <FolderPicker open={!!moving} onClose={() => setMoving(null)} title="Move to a folder" description={moving ? shortFile(moving.title, 60) : ''}
         folders={folders} counts={counts} value={moving ? inFolder(folders, moving.folder) : LOOSE} onAdd={addFolder}
         onPick={id => moving && move(moving, id)} />
-      <RenameFolder folder={renaming} onClose={() => setRenaming(null)} onDelete={deleteFolder}
+      {drag.layer}
+      <RenameFolder folder={renaming} onClose={() => setRenaming(null)}
         onRename={(f, name) => { setFolders(l => l.map(x => (x.id === f.id ? { ...x, name } : x))); setRenaming(null); }} />
     </div>
   );
 }
 
 
-function RenameFolder({ folder, onClose, onRename, onDelete }: { folder: Folder | null; onClose: () => void; onRename: (f: Folder, name: string) => void; onDelete: (f: Folder) => void }) {
+function RenameFolder({ folder, onClose, onRename }: { folder: Folder | null; onClose: () => void; onRename: (f: Folder, name: string) => void }) {
   const [name, setName] = useState('');
   useEffect(() => { if (folder) setName(folder.name); }, [folder]);
   return (
-    <Panel open={!!folder} onClose={onClose} title="Folder" description="Deleting it keeps its exams." width={400}
-      footer={folder ? <button className="btn ghost danger" onClick={() => onDelete(folder)}><Ico n="trash" s={17} />Delete folder</button> : undefined}>
+    <Panel open={!!folder} onClose={onClose} title="Rename folder" width={400}>
       {folder && (
         <form className="stack" style={{ gap: 12 }} onSubmit={ev => { ev.preventDefault(); const n = name.trim(); if (n) onRename(folder, n); }}>
           <label className="field">Name<input className="input" value={name} onChange={ev => setName(ev.target.value)} maxLength={60} /></label>

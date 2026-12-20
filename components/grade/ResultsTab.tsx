@@ -145,7 +145,7 @@ export default function ResultsTab({ e, set, papers, open }: { e: GradeExam; set
             {missed.length ? (
               <ol className="r-miss">
                 {missed.slice(0, 5).map(it => (
-                  <li key={it.n} title={it.q.text}>
+                  <li key={it.n} data-tip={it.q.text || undefined}>
                     <b className="r-qn">{it.n}</b>
                     <span className="r-qt">{it.q.text || `Item ${it.n}`}</span>
                     <span className="r-qs">{Math.round(it.pct * 100)}%{it.common && <> · chose {it.common.l}</>}</span>
@@ -161,7 +161,7 @@ export default function ResultsTab({ e, set, papers, open }: { e: GradeExam; set
       <Panel open={allItems} onClose={() => setAllItems(false)} title="Every item" description="Share of the class that got it right." width={520}>
         <div className="r-items">
           {st.items.map(it => (
-            <div key={it.n} className="r-item" title={it.q.text}>
+            <div key={it.n} className="r-item" data-tip={it.q.text || undefined}>
               <b>{it.n}</b>
               <span className="r-meter" data-pass={!(it.k.length > 0 && it.pct < 0.5)}><i style={{ width: `${Math.round(it.pct * 100)}%` }} /></span>
               <span>{it.k.length ? `${Math.round(it.pct * 100)}%` : '–'}</span>

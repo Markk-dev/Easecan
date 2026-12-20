@@ -32,6 +32,8 @@ export interface Line { x1: number; y1: number; x2: number; y2: number; w?: numb
 export interface SheetLayout {
   w: number; h: number; spec: SheetSpec; markers: Marker[]; rows: Row[]; id: IdRow[]; pitch: number; idPitch: number;
   texts: Text[]; lines: Line[]; areas: { header: [number, number]; answers: [number, number] }; small: boolean;
+  /** the blank a student writes their name on, without the printed "Name" */
+  name: { x: number; y: number; w: number; h: number };
   /** how well the questions fit this paper: 'ok'; 'small' (bubbles under 3.6 mm: they read, from closer up);
       'too-small' (under 3.2 mm: too small to fill neatly and read reliably, so the app does not offer it) */
   fit: Fit;
@@ -93,6 +95,7 @@ export function sheetLayout(spec: SheetSpec): SheetLayout {
     const y = y0 + lh * (i + 1) - 0.6; texts.push({ x: L, y: y - 0.9, t: f, size: 1.9 * k, fill: '#555' });
     lines.push({ x1: L + 2.1 * k * f.length * 0.62 + 1.5, y1: y, x2: nameR, y2: y, w: 0.22, fill: '#777' });
   });
+  const nameX = L + 2.1 * k * 4 * 0.62 + 1.5, name = { x: nameX, y: y0 - 2, w: nameR - nameX, h: lh + 2.4 };
   if (!D) {
     const y = y0 + lh * 2 - 0.6; const mid = (L + R) / 2;
     texts.push({ x: L, y: y - 0.9, t: 'Section', size: 1.9 * k, fill: '#555' }); lines.push({ x1: L + 11 * k, y1: y, x2: mid - 3, y2: y, w: 0.22, fill: '#777' });
@@ -133,7 +136,7 @@ export function sheetLayout(spec: SheetSpec): SheetLayout {
     const cy = gy + p * (r + 0.5) + 0.4 * p * Math.floor(r / 5);
     rows.push({ q: q.n, col, label: { x: x0 + p * 1.15, y: cy }, bubbles: q.choices.map((l, c) => ({ x: x0 + p * (1.45 + c + 0.5), y: cy, r: p * 0.36, l })) });
   });
-  return { w, h, spec, markers, rows, id, pitch: p, idPitch, texts, lines, areas: { header: [y0, headerEnd], answers: [top, bot] }, small: p < PITCH_OK, fit: p >= PITCH_OK ? 'ok' : p >= PITCH_MIN ? 'small' : 'too-small' };
+  return { w, h, spec, markers, rows, id, pitch: p, idPitch, texts, lines, name, areas: { header: [y0, headerEnd], answers: [top, bot] }, small: p < PITCH_OK, fit: p >= PITCH_OK ? 'ok' : p >= PITCH_MIN ? 'small' : 'too-small' };
 }
 function clip(t: string, n: number) { n = Math.max(4, Math.floor(n)); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t; }
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));

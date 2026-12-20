@@ -94,19 +94,17 @@ function AppNav({ tab }: { tab?: number }) {
     <>
       <nav className="nav app-nav">
         <div className="nav-in">
-          <div className="nav-left">
-            <a className="brand"><Logo h={24} /></a>
-            <div className="nav-links">
-              <a className="nav-link fm-exams" aria-current="page"><span>Exams<Ink i={1} /></span></a>
-              <a className="nav-link"><span>Records<Ink i={2} /></span></a>
-            </div>
-          </div>
+          <a className="brand"><Logo h={24} /></a>
           <div className="nav-sections">
             {tab !== undefined && (
               <div className="nav-seg" role="tablist">
                 {TABS.map(([l, s], i) => <button key={l} type="button" role="tab" className="nav-seg-btn" aria-selected={i === tab} tabIndex={-1}><span className="l-long">{l}</span><span className="l-short">{s}</span></button>)}
               </div>
             )}
+          </div>
+          <div className="nav-links">
+            <a className="nav-link" aria-current="page"><span>Exams<Ink i={1} /></span></a>
+            <a className="nav-link"><span>Records<Ink i={2} /></span></a>
           </div>
         </div>
       </nav>
@@ -284,7 +282,8 @@ function Feed() {
       </div>
       <i className="fd-dim" />
       <div className="fd-ui">
-        <div className="cam-guides fm-guides" data-found="false"><i /><i /><i /><i /></div>
+        <div className="cam-guides fm-find" data-found="false"><i /><i /><i /><i /></div>
+        <div className="cam-guides fm-guides" data-found="true"><i /><i /><i /><i /></div>
         <div className="tb-p fm-shot" dangerouslySetInnerHTML={sheet(SHEET)} />
       </div>
     </div>
@@ -301,18 +300,16 @@ function Tablet() {
         <i className="fm-flash" />
         <div className="tb-app">
           <div className="cam fm-camui" data-phase="find">
-            <div className="cam-top">
-              <button type="button" className="btn ghost icon" aria-pressed="false" tabIndex={-1}><Ico n="bolt" s={20} /></button>
-              <button type="button" className="btn ghost icon" tabIndex={-1}><Ico n="x" s={20} /></button>
-            </div>
+            <div className="isl-burst"><i className="isl-wave fm-wave" /><i className="isl-wave two fm-wave" /></div>
             <div className="isl fm-isl" data-phase="find">
-              <div className="isl-pill fm-pill"><i /><span className="fm-hints"><span className="fm-h1">Point at an answer sheet</span><span className="fm-h2">Hold still…</span><span className="fm-h3">Reading…</span><span className="fm-h4">Show the next sheet</span></span></div>
+              <div className="isl-pill fm-pill"><i /><span className="fm-hints"><span className="fm-h1">Point at a sheet</span><span className="fm-h2">Hold still</span><span className="fm-h3">Got it</span><span className="fm-h4">Next sheet</span></span></div>
               <div className="isl-got fm-got">
                 <div className="isl-row">
-                  <div className="score-ring sm fm-ring" data-pass="true" style={{ '--p': 0 } as CSSProperties}>8</div>
-                  <div className="isl-txt"><b>8 of 10</b><span>Sending to your laptop</span></div>
+                  <div className="score-ring fm-ring" data-pass="true" style={{ '--p': 0 } as CSSProperties}>8</div>
+                  <div className="isl-txt"><b>8 of 10</b><span>Sent to laptop</span></div>
+                  <button type="button" className="isl-btn" tabIndex={-1}>Add name</button>
+                  <button type="button" className="isl-btn go fm-next" tabIndex={-1}>Next<i className="fm-ptap" /></button>
                 </div>
-                <div className="isl-two"><button type="button" className="isl-next fm-next" tabIndex={-1}>Next<Ico n="right" s={18} /><i className="fm-ptap" /></button></div>
               </div>
             </div>
             <div className="cam-stage" />
@@ -323,7 +320,7 @@ function Tablet() {
   );
 }
 
-const NOTES = ['drop in your Word exam', 'the key is read for you', 'pick a size and print', 'scan with a tablet', 'see who passed'];
+const NOTES = ['drop in your Word exam', 'the key is read for you', 'pick a size and print', 'scan with any device', 'see who passed'];
 
 /** the film: the laptop's shot, the table's shot beside it (a pan apart), and the notes written over both */
 export function HeroFilm() {

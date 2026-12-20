@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type Peer from 'peerjs';
 import type { DataConnection } from 'peerjs';
 import type { PaperId } from './sheet';
-import { scorePaper, type GradeExam, type Paper } from './store';
+import { rosterNames, scorePaper, type GradeExam, type Paper } from './store';
 
 export interface SyncExam {
   id: string;
@@ -23,6 +23,7 @@ export interface SyncExam {
   passPct: number;
   key: Record<number, string[]>;
   questions: { n: number; kind: 'mc' | 'tf'; choices: string[] }[];
+  names?: string[]; // the class list
 }
 
 /** a paper as the phone lists it: enough to show, never the answers */
@@ -106,7 +107,8 @@ function isLite(v: unknown): v is LitePaper {
   return !!p && typeof p.id === 'string' && typeof p.at === 'number' && typeof p.score === 'number' && typeof p.total === 'number';
 }
 
-/** Strip question text and roster so the handshake payload is only a few kilobytes. */
+/** Strip question text so the handshake payload is only a few kilobytes. The class list goes along as names only, to
+    suggest on the phone while a name is typed. */
 export function toSyncExam(e: GradeExam): SyncExam {
   const questions = e.exam.questions
     .filter(q => q.kind !== 'open')
@@ -120,6 +122,7 @@ export function toSyncExam(e: GradeExam): SyncExam {
     passPct: e.passPct ?? 75,
     key: e.key,
     questions,
+    names: rosterNames(e).slice(0, 300).map(n => n.slice(0, 60)),
   };
 }
 
@@ -145,7 +148,7 @@ export function fromSyncExam(s: SyncExam): GradeExam {
     code: s.code,
     paper: s.paper,
     idDigits: 0,
-    roster: '',
+    roster: (Array.isArray(s.names) ? s.names.filter(n => typeof n === 'string') : []).join('\n'),
     passPct: s.passPct,
     key: s.key,
     exam: {
@@ -204,6 +207,7 @@ export function useHostSync(
   papers: Paper[],
   onPaper: (p: Paper) => void,
   onRemove?: (paperId: string) => void,
+  onName?: (paperId: string, name: string) => void,
 ): HostSync {
   const papersCount = papers.length;
   const [state, setState] = useState<HostState>('idle');
@@ -223,6 +227,7 @@ export function useHostSync(
   const examRef = useRef(exam); examRef.current = exam;
   const countRef = useRef(papersCount); countRef.current = papersCount;
   const onPaperRef = useRef(onPaper); onPaperRef.current = onPaper;
+  const onNameRef = useRef(onName); onNameRef.current = onName; const namedRef = useRef(new Map<string, string>());
   const onRemoveRef = useRef(onRemove); onRemoveRef.current = onRemove;
 
   const peerRef = useRef<Peer | null>(null);
@@ -388,7 +393,10 @@ export function useHostSync(
               onPaperRef.current(p);
               setSyncedCount(c => c + 1);
               setRecent(list => [p, ...list.filter(x => x.id !== p.id)].slice(0, 12));
+            } else if (typeof p.name === 'string' && p.name && p.name !== namedRef.current.get(p.id)) {
+              onNameRef.current?.(p.id, p.name.slice(0, 80)); // named on the phone after it was sent
             }
+            if (p.name) namedRef.current.set(p.id, p.name); // sent again with the same name: the laptop's own edit stands
             safeSend(conn, { t: 'ack', paperId: p.id, count: countRef.current + (isNew ? 1 : 0) });
           } else if (msg.t === 'remove' && typeof msg.paperId === 'string') {
             const pid = msg.paperId;
@@ -785,7 +793,7 @@ export function usePhoneSync(peerId: string, token: string): PhoneSync {
   }, []);
 
   const sendPaper = useCallback((p: Paper) => {
-    if (!queueRef.current.some(x => x.id === p.id)) setQueued([p, ...queueRef.current]);
+    setQueued([p, ...queueRef.current.filter(x => x.id !== p.id)]); // a paper named since takes the place of itself
     safeSend(connRef.current, { t: 'paper', paper: p });
   }, [setQueued]);
 

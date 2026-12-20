@@ -1,10 +1,12 @@
 import type { Metadata, Viewport } from 'next';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/literata';
+import '@fontsource-variable/caveat'; // the pen hand: the logo, the notes and the tooltips
 import './globals.css';
 import Nav from '@/components/Nav';
 import Toaster from '@/components/Toaster';
 import PwaRegister from '@/components/PwaRegister';
+import Tips from '@/components/Tips';
 
 export const metadata: Metadata = {
   title: { default: 'Easecan: grade multiple-choice tests with your phone', template: '%s · Easecan' },
@@ -27,6 +29,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Nav />
         <main id="main">{children}</main>
         <Toaster />
+        <Tips />
         <PwaRegister />
       </body>
     </html>

@@ -122,61 +122,71 @@ export default function Records() {
         </div>
       </header>
 
-      <div className="rec-bar">
-        <button className="rec-folder" onClick={() => setPicking(true)} aria-haspopup="dialog">
-          <Ico n={cur === ALL ? 'stack' : 'folder'} s={19} /><span>{fName}</span><Ico n="chevronDown" s={16} />
-        </button>
-        {rec.cols.length > 0 && (
-          <dl className="rec-facts">
-            <div><dt>Students</dt><dd>{rec.rows.length}</dd></div>
-            <div><dt>Exams</dt><dd>{rec.cols.length}</dd></div>
-            <div><dt>Average</dt><dd>{rec.avg === null ? '–' : pct(rec.avg)}</dd></div>
-            <div><dt>Passed</dt><dd>{rec.scored ? <>{rec.passed}<small> of {rec.scored}</small></> : '–'}</dd></div>
-          </dl>
-        )}
+      <div className="g-lib">
+        <aside className="g-folders" aria-label="Folders">
+          <FolderRows folders={folders} counts={counts} value={cur} onPick={pick} all={exams.length} />
+        </aside>
+
+        <section className="g-lib-main" aria-label={fName}>
+          <div className="g-lib-bar rec-bar">
+            <button className="g-folder-btn" onClick={() => setPicking(true)} aria-haspopup="dialog">
+              <Ico n={cur === ALL ? 'stack' : 'folder'} s={18} /><span>{fName}</span><Ico n="chevronDown" s={16} />
+            </button>
+            <h2 className="g-lib-title">{fName}</h2>
+            {rec.rows.length > 0 && <span className="rec-key"><i aria-hidden />Below the pass mark</span>}
+          </div>
+
+          {rec.cols.length > 0 && (
+            <dl className="rec-facts">
+              <div><dt>Students</dt><dd>{rec.rows.length}</dd></div>
+              <div><dt>Exams</dt><dd>{rec.cols.length}</dd></div>
+              <div><dt>Class average</dt><dd>{rec.avg === null ? '–' : pct(rec.avg)}</dd></div>
+              <div><dt>Passed</dt><dd>{rec.scored ? <>{rec.passed}<small> of {rec.scored}</small></> : '–'}</dd></div>
+            </dl>
+          )}
+
+          {ready && !rec.cols.length ? (
+            <div className="g-empty"><Ico n="records" s={30} /><p>No exams in {cur === ALL ? 'Easecan' : fName} yet.</p></div>
+          ) : !rec.rows.length ? (
+            <div className="g-empty"><Ico n="users" s={30} /><p>Students show here once papers are scanned.</p></div>
+          ) : (
+            <div className="rec-scroll">
+              <table className="rec-table" data-few={rec.cols.length < 4 || undefined}>
+                <thead>
+                  <tr>
+                    <th scope="col" className="rec-who">Student</th>
+                    {rec.cols.map(({ e, st }) => (
+                      <th key={e.id} scope="col"><Link href={`/grade/exam/?id=${e.id}`} data-tip={e.title.length > 30 ? e.title : undefined}><span className="rec-ex">{e.title}</span><span className="rec-of">{st.total ? `of ${st.total}` : 'no key'}</span></Link></th>
+                    ))}
+                    <th scope="col" className="rec-avg">Average</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rec.rows.map(s => (
+                    <tr key={s.key} data-named={s.named}>
+                      <th scope="row" className="rec-who">{s.name}</th>
+                      {rec.cols.map(({ e }) => {
+                        const c = s.cells[e.id];
+                        return <td key={e.id} data-fail={c ? c.total > 0 && !c.pass : undefined}>{c ? (c.total ? c.score : '·') : <span className="rec-gap">–</span>}</td>;
+                      })}
+                      <td className="rec-avg">{s.avg === null ? <span className="rec-gap">–</span> : pct(s.avg)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <th scope="row" className="rec-who">Class average</th>
+                    {rec.cols.map(({ e, st }) => <td key={e.id}>{st.scored.length && st.total ? st.avg.toFixed(1) : <span className="rec-gap">–</span>}</td>)}
+                    <td className="rec-avg">{rec.avg === null ? '–' : pct(rec.avg)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          )}
+        </section>
       </div>
 
-      {ready && !rec.cols.length ? (
-        <div className="g-empty"><Ico n="records" s={30} /><p>No exams in {cur === ALL ? 'Easecan' : fName} yet.</p></div>
-      ) : !rec.rows.length ? (
-        <div className="g-empty"><Ico n="users" s={30} /><p>Students show here once papers are scanned.</p></div>
-      ) : (
-        <div className="rec-scroll">
-          <table className="rec-table">
-            <thead>
-              <tr>
-                <th scope="col" className="rec-who">Student</th>
-                {rec.cols.map(({ e, st }) => (
-                  <th key={e.id} scope="col"><Link href={`/grade/exam/?id=${e.id}`} title={e.title}><span className="rec-ex">{e.title}</span><span className="rec-of">{st.total ? `of ${st.total}` : 'no key'}</span></Link></th>
-                ))}
-                <th scope="col" className="rec-avg">Average</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rec.rows.map(s => (
-                <tr key={s.key} data-named={s.named}>
-                  <th scope="row" className="rec-who">{s.name}</th>
-                  {rec.cols.map(({ e }) => {
-                    const c = s.cells[e.id];
-                    return <td key={e.id} data-fail={c ? c.total > 0 && !c.pass : undefined} title={c && c.total ? (c.pass ? 'Passed' : 'Below the pass mark') : undefined}>{c ? (c.total ? c.score : '·') : <span className="rec-gap">–</span>}</td>;
-                  })}
-                  <td className="rec-avg">{s.avg === null ? <span className="rec-gap">–</span> : pct(s.avg)}</td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr>
-                <th scope="row" className="rec-who">Class average</th>
-                {rec.cols.map(({ e, st }) => <td key={e.id}>{st.scored.length && st.total ? st.avg.toFixed(1) : <span className="rec-gap">–</span>}</td>)}
-                <td className="rec-avg">{rec.avg === null ? '–' : pct(rec.avg)}</td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      )}
-      {rec.rows.length > 0 && <p className="rec-key"><i aria-hidden />Below the pass mark</p>}
-
-      <Panel open={picking} onClose={() => setPicking(false)} title="Folder" width={400}>
+      <Panel open={picking} onClose={() => setPicking(false)} title="Folders" width={420}>
         <FolderRows folders={folders} counts={counts} value={cur} onPick={pick} all={exams.length} />
       </Panel>
       <Panel open={keeping} onClose={() => setKeeping(false)} title="Backup" description="Every folder, exam, key and paper on this device, in one file." width={420}>

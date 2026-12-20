@@ -1,12 +1,12 @@
 /* The landing page's product pictures, drawn as live HTML and SVG so they stay sharp: the hero's film (film.tsx,
    which plays the app itself), and one panel for each step of the drawer (the teacher highlighting the key in the exam, a student shading
-   the answer sheet, the phone reading it). Every moving part has a class that motion.ts animates; nothing here moves
+   the answer sheet, a tablet scanning it). Every moving part has a class that motion.ts animates; nothing here moves
    by itself. Each panel sits like a sheet laid on a desk: its top-left corner inside the frame, its right and bottom
    edges running off it. Sizes inside a panel are in --u (the panel's own unit) and the pen and pencil stops in
    motion.ts are in the same unit, so they land on the same bubbles and words at every size. */
 import type { ReactNode } from 'react';
-import { HIcon, Highlighter, Pencil } from './icons';
-import { Arrow, SketchBox } from './sketch-ui';
+import { Highlighter, Pencil } from './icons';
+import { SketchBox } from './sketch-ui';
 import { HeroFilm } from './film';
 import { scribble } from './sketch';
 
@@ -21,8 +21,8 @@ const CORNERS = [[8, 8], [212, 8], [8, 272], [212, 272]];
 
 /** The printed sheet: corner squares the camera finds, the name written in pen, and ten items of four bubbles.
     "shade": items 1 to 5 carry a pencil scribble and fill that motion.ts draws in. "scan": every item is filled,
-    with the rings the reader puts round right and wrong answers. "blank": as printed. */
-function AnswerSheet({ mode }: { mode: 'shade' | 'scan' | 'blank' }) {
+    with the rings the reader puts round right and wrong answers; "filled": the same without them. "blank": as printed. */
+function AnswerSheet({ mode }: { mode: 'shade' | 'scan' | 'filled' | 'blank' }) {
   return (
     <svg className="as" viewBox="0 0 230 290" aria-hidden focusable="false">
       <rect width="230" height="290" fill="#fff" />
@@ -49,7 +49,7 @@ function AnswerSheet({ mode }: { mode: 'shade' | 'scan' | 'blank' }) {
           <path className="sh-scrib" data-q={q + 1} d={scribble(bx(q, c), by(q), 5.6, 300 + q)} />
         </g>
       ))}
-      {mode === 'scan' && SHADED.map((c, q) => <circle key={q} className="sc-fill" cx={bx(q, c)} cy={by(q)} r="5.7" />)}
+      {(mode === 'scan' || mode === 'filled') && SHADED.map((c, q) => <circle key={q} className="sc-fill" cx={bx(q, c)} cy={by(q)} r="5.7" />)}
       {mode === 'scan' && SHADED.map((c, q) => (
         <circle key={q} className="sc-ring" data-ok={c === KEY[q] || undefined} data-bad={c !== KEY[q] || undefined} cx={bx(q, c)} cy={by(q)} r="10" />
       ))}
@@ -131,46 +131,38 @@ export function ShadePanel() {
   );
 }
 
-// ---- drawer card 3: the sheet goes into the phone, which marks it ----
+// ---- drawer card 3: a tablet held over the sheet takes its picture and marks it ----
 
-function Status() {
-  return (
-    <div className="ph-status">
-      <span>9:41</span>
-      <i className="ph-island" />
-      <span className="ph-sys">
-        <svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1" /><rect x="5" y="5.5" width="3" height="6.5" rx="1" /><rect x="10" y="3" width="3" height="9" rx="1" /><rect x="15" y="0" width="3" height="12" rx="1" /></svg>
-        <svg viewBox="0 0 27 12"><rect x=".5" y=".5" width="23" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".4" /><rect x="2" y="2" width="18" height="8" rx="2" /><rect x="24.6" y="4" width="1.8" height="4" rx=".9" opacity=".4" /></svg>
-      </span>
-    </div>
-  );
-}
-
+/** The paper lies on the desk, its top edge showing above the tablet, and again on the tablet's screen, as the camera
+    sees it. The scanner's own island (components/grade/Scanner.tsx) takes the picture in and shows the score. */
 export function ScanPanel() {
   return (
-    <div className="cp cp-scan" data-ui role="img" aria-label="The shaded answer sheet zooms into a phone's camera; the phone reads it, marks the eight right answers, then the two wrong ones, and saves the paper: 8 of 10">
-      <div className="sc-res" aria-hidden>
-        <div className="sc-rh"><span>Paper 12 · Quiz 3</span><b className="sc-score">8<small>/10</small></b></div>
-        <ol className="sc-items">
-          {SHADED.map((c, q) => {
-            const ok = c === KEY[q];
-            return <li key={q} className="sc-it" data-ok={ok || undefined} data-bad={!ok || undefined}><span>{q + 1}</span><HIcon name={ok ? 'check' : 'cross'} /></li>;
-          })}
-        </ol>
-      </div>
-      <Arrow className="sc-arr" w={80} h={60} seed={85} pts={[[6, 46], [30, 52], [56, 40], [74, 16]]} />
-      <div className="ph" data-dark aria-hidden>
-        <div className="ph-screen">
-          <Status />
-          <div className="ph-app">
-            <div className="ps-top"><span className="ps-pill sc-pill"><i /><span className="sc-hold">Hold still…</span><span className="sc-saved">Saved · 8 of 10</span></span></div>
-            <div className="ps-view" />
+    <div className="cp cp-scan" data-ui role="img" aria-label="A tablet held over a shaded answer sheet: its camera finds the four corners and takes the picture, the eight right answers are ringed, then the two wrong ones, and the paper is saved as 8 of 10">
+      {/* the next sheet, the one waiting beside the tablet, and the one being scanned: each moves up one place */}
+      <div className="tp-desk tp-d3" aria-hidden><AnswerSheet mode="filled" /></div>
+      <div className="tp-desk tp-d2" aria-hidden><AnswerSheet mode="filled" /></div>
+      <div className="tp-desk tp-d1" aria-hidden><AnswerSheet mode="filled" /></div>
+      <div className="tp-tab" aria-hidden>
+        <div className="tp-screen">
+          <div className="tp-seen tp-s3"><AnswerSheet mode="filled" /></div>
+          <div className="tp-seen tp-s2"><AnswerSheet mode="filled" /></div>
+          <div className="tp-seen tp-s1"><AnswerSheet mode="filled" /></div>
+          <i className="tp-dim" />
+          <div className="tp-guides"><i /><i /><i /><i /></div>
+          <div className="tp-shot"><AnswerSheet mode="scan" /></div>
+          <i className="tp-flash" />
+          <i className="tp-wave" />
+          <div className="tp-isl">
+            <div className="tp-hint tp-h1"><i /><span>Point at a sheet</span></div>
+            <div className="tp-hint tp-h2"><i /><span>Hold still</span></div>
+            <div className="tp-hint tp-h3"><i /><span>Got it</span></div>
+            <div className="tp-got">
+              <span className="tp-ring"><b>8</b></span>
+              <span className="tp-txt"><b>8 of 10</b><span>Sent to laptop</span></span>
+              <span className="tp-btn"><b>Add name</b></span>
+              <span className="tp-btn go tp-next"><b>Next</b></span>
+            </div>
           </div>
-        </div>
-        <div className="sc-frame"><i /><i /><i /><i /></div>
-        <div className="sc-sheet">
-          <AnswerSheet mode="scan" />
-          <div className="sweep sc-sweep"><i /></div>
         </div>
       </div>
     </div>

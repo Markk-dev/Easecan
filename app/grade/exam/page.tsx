@@ -74,7 +74,8 @@ function ExamPage() {
     setPapers(list => list.filter(x => x.id !== paperId));
     setViewing(v => (v === paperId ? null : v));
   }, [setPapers]);
-  const sync = useHostSync(e, papers, onSyncedPaper, onSyncedRemove);
+  const onSyncedName = useCallback((paperId: string, name: string) => setPapers(list => list.map(x => (x.id === paperId ? { ...x, name } : x))), [setPapers]);
+  const sync = useHostSync(e, papers, onSyncedPaper, onSyncedRemove, onSyncedName);
   // a phone that typed the code waits for the teacher, wherever on the exam they are
   const asking = sync.asking; const allowRef = useRef(sync.allow); allowRef.current = sync.allow;
   useEffect(() => {
@@ -113,15 +114,16 @@ function ExamPage() {
         <Link href="/grade/" className="g-back"><Ico n="left" s={18} />Exams</Link>
         <TitleField value={e.title} onChange={title => set(x => ({ ...x, title, updated: Date.now() }))} />
         <div className="g-meta">
-          <button className="g-meta-folder" onClick={() => setMoving(true)} title="Move to a folder"><Ico n="folder" s={17} />{f ? folderName(folders, f) : 'No folder'}</button>
+          <button className="g-meta-folder" onClick={() => setMoving(true)} data-tip="Move to a folder"><Ico n="folder" s={17} />{f ? folderName(folders, f) : 'No folder'}</button>
           <span className="g-meta-facts">
             <span>{e.exam.gradable} items</span>
             <span>{papers.length} paper{papers.length === 1 ? '' : 's'}</span>
             {left > 0 && cur !== 'key' && <button className="g-due" onClick={() => go('key')}>{left} not keyed</button>}
           </span>
-          {sync.state === 'connected' && (
-            <button type="button" className="g-live" onClick={() => go('scan')} title="Manage linked phone">
-              <i aria-hidden />{sync.device} linked · live
+          {/* the Scan tab says it itself, over its card: one badge, never two */}
+          {sync.state === 'connected' && cur !== 'scan' && (
+            <button type="button" className="g-live" onClick={() => go('scan')} data-tip="Manage the linked phone">
+              <i aria-hidden />{sync.device} linked
             </button>
           )}
         </div>

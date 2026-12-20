@@ -77,7 +77,7 @@ export default function PaperView({ e, p, onChange, onDelete, onClose }: { e: Gr
         {shown.map(({ a, k, got, fixed, v }) => {
           const q = qs[a.q - 1];
           return (
-            <div key={a.q} className="pv-row" data-v={v} title={q?.text}>
+            <div key={a.q} className="pv-row" data-v={v} data-tip={q?.text || undefined}>
               <b className="pv-n">{a.q}</b>
               <div className="pv-opts" role="group" aria-label={`Item ${a.q}`}>
                 {(q?.choices.map(c => c.l) || []).map(l => (
@@ -85,7 +85,7 @@ export default function PaperView({ e, p, onChange, onDelete, onClose }: { e: Gr
                 ))}
               </div>
               <span className="pv-v">
-                {v === 'check' ? <span className="pv-flag" title={STATUS_LONG[a.status]}><Ico n="warn" s={15} />{STATUS[a.status]}</span>
+                {v === 'check' ? <span className="pv-flag" data-tip={STATUS_LONG[a.status]}><Ico n="warn" s={15} />{STATUS[a.status]}</span>
                   : fixed ? <><Ico n="pencil" s={15} />Fixed</>
                   : v === 'right' ? <Ico n="check" s={17} className="pv-right" title="Right" />
                   : v === 'wrong' ? <Ico n="x" s={16} className="pv-wrong" title="Wrong" />
