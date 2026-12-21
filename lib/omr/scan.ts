@@ -328,8 +328,6 @@ function layoutsOf(L: SheetLayout, found: Found[]): Fit[] {
   }
   return out.sort((x, y) => y.rank - x.rank).map(({ rank: _, ...f }) => f);
 }
-/** the best layout by its marks alone (the camera's guides, ten times a second) */
-function resolveLayout(L: SheetLayout, found: Found[]): Fit | null { return layoutsOf(L, found)[0] ?? null; }
 
 /* ---------- live tracking: the camera's guides, ten times a second ---------- */
 export interface Track {
