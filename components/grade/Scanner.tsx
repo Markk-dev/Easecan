@@ -177,7 +177,7 @@ export default function Scanner({ e, reader, linked, save, finish, undo, review,
   const gone = useRef(false); const timers = useRef(new Set<number>());
   const later = useCallback((f: () => void, ms: number) => { const id = window.setTimeout(() => { timers.current.delete(id); if (!gone.current) f(); }, ms); timers.current.add(id); }, []);
   useEffect(() => { const ts = timers.current; gone.current = false; return () => { gone.current = true; ts.forEach(clearTimeout); ts.clear(); }; }, []);
-  const lastBox = useRef<Box | null>(null); const last = useRef<Last | null>(null);
+  const lastBox = useRef<Box | null>(null); const lastWhole = useRef(false); const last = useRef<Last | null>(null);
   /** after Next: the saved paper is not taken twice. checked: when the sheet in view was last compared with it */
   const waiting = useRef<(Last & { checked: number }) | null>(null);
   /** the papers of this sitting, to tell a paper scanned twice from two papers with the same answers */
@@ -297,7 +297,7 @@ export default function Scanner({ e, reader, linked, save, finish, undo, review,
       }
     })();
     // the phone was turned: the picture has another shape, so the outline starts again from the next look
-    const turned = () => { lastBox.current = null; if (phaseRef.current !== 'start') placeGuides(null, false); };
+    const turned = () => { lastBox.current = null; lastWhole.current = false; if (phaseRef.current !== 'start') placeGuides(null, false); };
     window.addEventListener('resize', turned); v.addEventListener('resize', turned);
     const sh = shown.current;
     return () => { alive = false; cancelAnimationFrame(sh.raf); photo.current = null; delete document.body.dataset.cam; window.removeEventListener('resize', turned); v.removeEventListener('resize', turned); stream.current?.getTracks().forEach(t => t.stop()); stream.current = null; };
@@ -503,11 +503,13 @@ export default function Scanner({ e, reader, linked, save, finish, undo, review,
               if (box && t.ok) { miss = 0; if (l.box && moved(l.box, box, 0.25)) l.box = null; } else if (++miss >= 3) { l.left = true; l.box = null; miss = 0; }
             } catch { /* look again */ }
           }
-          if (phaseRef.current === 'got') await sleep(220); else { miss = 0; lastBox.current = null; }
+          if (phaseRef.current === 'got') await sleep(220); else { miss = 0; lastBox.current = null; lastWhole.current = false; }
           continue;
         }
         let seen: Awaited<ReturnType<typeof look>> | null = null;
-        seen = await within(look(small, miss === 0 ? lastBox.current : null, pass), 1500); // a picture that never comes does not stop the next look
+        // crop around the held sheet only once it is framed whole: cropping around a partial half-sheet outline would
+        // slice the bottom band of a full page right out of the picture on every look after
+        seen = await within(look(small, miss === 0 && lastWhole.current ? lastBox.current : null, pass), 1500); // a picture that never comes does not stop the next look
         if (!alive) break;
         if (phaseRef.current !== 'find') continue;
         const now = performance.now(); const wt = waiting.current; const box = seen?.box || null;
@@ -516,11 +518,11 @@ export default function Scanner({ e, reader, linked, save, finish, undo, review,
           miss++; pass++; was = null;
           if (miss >= 4 || !lastBox.current) {
             if (wt && miss >= 4) { wt.box = null; wt.left = true; wt.checked = 0; setAgain(false); }
-            lastBox.current = null; placeGuides(null, false, seen?.marks); drop(); focusOn(null);
+            lastBox.current = null; lastWhole.current = false; placeGuides(null, false, seen?.marks); drop(); focusOn(null);
             setHint(seen && seen.marks.length > 1 ? FIT : wt ? NEXT : FIND);
           }
         } else {
-          miss = 0; lastBox.current = box; const whole = seen!.t.ok;
+          miss = 0; lastBox.current = box; const whole = seen!.t.ok; lastWhole.current = whole;
           const gap = was ? seen!.at - was.at : 0; let vel: Pt[] = box.edge.map(() => [0, 0]);
           if (was && gap > 0 && gap < 500 && !moved(was.box, box, 0.4)) {
             const w = was; vel = box.edge.map((p, i): Pt => { const x = (p[0] - w.box.edge[i][0]) / gap, y = (p[1] - w.box.edge[i][1]) / gap; return [x * 0.7 + w.vel[i][0] * 0.3, y * 0.7 + w.vel[i][1] * 0.3]; });

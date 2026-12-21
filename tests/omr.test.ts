@@ -156,6 +156,30 @@ function photo(L: SheetLayout, fills: Record<number, string>, idDigits: string, 
   const away = photo(Lq, qf, '', { w: 540, h: 960, Hm: homography([[0, 0], [Lq.w, 0], [Lq.w, Lq.h], [0, Lq.h]], [[700, 70], [1033, 92], [1020, 880], [681, 860]])!, left: true });
   check('half a sheet running off the frame is not read', !trackSheet(away, Lq).ok);
 
+  // large full-page sheets tracked when the exam is saved as a half or quarter sheet: even after seeing only the top 5
+  // markers first (which match the half-sheet layout), the tracker must switch to the exact printed full-page paper
+  const q65 = Array.from({ length: 65 }, (_, i) => ({ n: i + 1, choices: ['A', 'B', 'C', 'D', 'E'] }));
+  const LhFolio = sheetLayout({ paper: 'h-folio', idDigits: 0, title: 'PATHOPHYSIOLOGY', questions: q65 });
+  const LFolio = sheetLayout({ paper: 'folio', idDigits: 0, title: 'PATHOPHYSIOLOGY', questions: q65 });
+  const HFolioTop = homography([[0, 0], [LFolio.w, 0], [LFolio.w, LFolio.h], [0, LFolio.h]], [[42, 40], [362, 44], [358, 534], [46, 530]])!;
+  const folioPartial = photo(LFolio, qf, '', { w: 405, h: 720, Hm: HFolioTop, cut: (_, y) => y > 220 });
+  const tPart = trackSheet(folioPartial, LhFolio);
+  check('partial top half of full folio is not read yet', !tPart.ok && tPart.ids.length === 5, `ok=${tPart.ok} ids=${tPart.ids}`);
+  const folioFull = photo(LFolio, qf, '', { w: 405, h: 720, Hm: HFolioTop });
+  const tFull = trackSheet(folioFull, LhFolio);
+  check('full folio sheet detected on half-folio exam after partial frame', tFull.ok && tFull.paper === 'folio' && tFull.ids.length === 8, `ok=${tFull.ok} paper=${tFull.paper} ids=${tFull.ids}`);
+
+  const LhLetter = sheetLayout({ paper: 'h-letter', idDigits: 0, title: 'PATHOPHYSIOLOGY', questions: q65 });
+  const LLetter = sheetLayout({ paper: 'letter', idDigits: 0, title: 'PATHOPHYSIOLOGY', questions: q65 });
+  const HLetter = homography([[0, 0], [LLetter.w, 0], [LLetter.w, LLetter.h], [0, LLetter.h]], [[38, 130], [366, 136], [362, 560], [42, 554]])!;
+  const tLetter = trackSheet(photo(LLetter, qf, '', { w: 405, h: 720, Hm: HLetter }), LhLetter);
+  check('full letter sheet detected as exact letter on half-letter exam', tLetter.ok && tLetter.paper === 'letter' && tLetter.ids.length === 8, `ok=${tLetter.ok} paper=${tLetter.paper} ids=${tLetter.ids}`);
+
+  const LA4 = sheetLayout({ paper: 'a4', idDigits: 0, title: 'PATHOPHYSIOLOGY', questions: q65 });
+  const HA4Full = homography([[0, 0], [LA4.w, 0], [LA4.w, LA4.h], [0, LA4.h]], [[42, 115], [362, 120], [358, 574], [46, 568]])!;
+  const tA4 = trackSheet(photo(LA4, qf, '', { w: 405, h: 720, Hm: HA4Full }), Lq);
+  check('full A4 sheet detected as exact A4 on quarter-folio exam', tA4.ok && tA4.paper === 'a4' && tA4.ids.length === 8, `ok=${tA4.ok} paper=${tA4.paper} ids=${tA4.ids}`);
+
   console.log(fails ? `✗ ${fails} failed, ${passes} passed` : `✓ ${passes} grader checks passed`);
   if (fails) process.exit(1);
 })();

@@ -268,7 +268,8 @@ function filterMarkerCandidates(found: Found[]) {
 
 function fitMarkers(L: SheetLayout, found: Found[], centre?: Pt): FitResult | null {
   const cand = filterMarkerCandidates(found);
-  if (new Set(cand.map(m => m.id)).size < 2) return null;
+  const uniqueIds = new Set(cand.map(m => m.id)).size;
+  if (uniqueIds < 2) return null;
   const fit = (ms: Found[]) => { const src: Pt[] = [], dst: Pt[] = []; ms.forEach(m => { markerPts(L.markers[m.id]).forEach((p, i) => { src.push(p); dst.push(m.corners[i]); }); }); return homography(src, dst); };
   const err = (h: H, m: Found) => markerPts(L.markers[m.id]).reduce((s, p, i) => { const a = apply(h, p); return s + Math.hypot(a[0] - m.corners[i][0], a[1] - m.corners[i][1]); }, 0) / 4;
   const agree = (h: H) => { const by = new Map<number, { m: Found; e: number }>(); cand.forEach(m => { const e = err(h, m); if (e < m.size * 0.35 && (!by.has(m.id) || e < by.get(m.id)!.e)) by.set(m.id, { m, e }); }); return [...by.values()]; };
@@ -280,12 +281,15 @@ function fitMarkers(L: SheetLayout, found: Found[], centre?: Pt): FitResult | nu
     return 0.4 * Math.min(1, Math.hypot(c[0] - centre[0], c[1] - centre[1]) / Math.hypot(centre[0], centre[1]));
   };
   const scoreOf = (set: { m: Found; e: number }[]) => set.length - set.reduce((s, x) => s + x.e / Math.max(1, x.m.size), 0) * 0.5 - off(set);
+  const single = cand.length === uniqueIds;
   let best: { h: H; set: { m: Found; e: number }[] } | null = null;
-  for (let i = 0; i < cand.length; i++) for (let j = i + 1; j < cand.length; j++) {
+  outer: for (let i = 0; i < cand.length; i++) for (let j = i + 1; j < cand.length; j++) {
     if (cand[i].id === cand[j].id) continue;
     const h = fit([cand[i], cand[j]]); if (!h) continue;
     const set = agree(h);
     if (!best || scoreOf(set) > scoreOf(best.set)) best = { h, set };
+    // when each marker id appears once and all of them agree, the refinement below fits the entire set identically
+    if (single && set.length === uniqueIds) break outer;
   }
   if (!best || best.set.length < 2) return null;
   for (let it = 0; it < 2; it++) { const h = fit(best.set.map(x => x.m)); if (!h) break; const set = agree(h); if (set.length < best.set.length) break; best = { h, set }; }
@@ -396,28 +400,28 @@ export function trackSheet(g: Gray, L: SheetLayout, pass = 0): Track {
   const key = keyOf(L); const centre: Pt = [g.w / 2, g.h / 2];
   let use = tracked && tracked.key === key ? tracked.L : L;
   let fm = fitMarkers(use, found, centre);
-  if (!fm || fm.used.length < 4) {
-    const r = resolveLayout(L, found);
-    if (r && (!fm || r.fm.used.length > fm.used.length)) { use = r.layout; fm = r.fm; }
-  } else {
-    // marks in view that this paper cannot place: the sheet may be printed on other paper. Every full-width paper puts
-    // its top two bands alike, so the exam printed on a whole page passes for its half-page sheet by those five marks,
-    // the bottom band left over and the sheet never taken whole. So the exam's sheet on each other paper is tried, and
-    // kept (and remembered, below) when it places more of them.
-    const ids = [...new Set(filterMarkerCandidates(found).filter(m => m.dist === 0).map(m => m.id))].sort((a, b) => a - b);
-    const sig = `${key}|${use.spec?.paper}|${use.spec?.idDigits}|${ids.join('')}`;
-    if (fm.used.length < ids.length && !(futile && futile.sig === sig && t0 - futile.at < 1000)) {
-      let better = false;
+  const candIds = [...new Set(filterMarkerCandidates(found).map(m => m.id))].sort((a, b) => a - b);
+  const rank = (f: FitResult, o: SheetLayout) => f.score + (o.spec?.paper === L.spec?.paper && o.spec?.idDigits === L.spec?.idDigits ? 0.03 : 0);
+  const needSearch = !fm || fm.used.length < 4 || fm.used.length < candIds.length || fm.meanErr > 0.05;
+  if (needSearch) {
+    // marks left unplaced or fitting loosely: the sheet may be printed on another paper size. Every full-width paper
+    // puts its top two bands alike, so a whole page passes for a half-page exam on its top five marks, leaving the
+    // bottom band out. Try the cached layouts for all other paper sizes and keep the highest-scoring fit.
+    const sig = `${key}|${use.spec?.paper}|${use.spec?.idDigits}|${candIds.join('')}`;
+    if (!fm || fm.used.length < 4 || !(futile && futile.sig === sig && t0 - futile.at < 1000)) {
+      let bestRank = fm ? rank(fm, use) : -Infinity, better = false;
       for (const other of [L, ...otherPapers(L)]) {
         if (other === use || (other.spec?.paper === use.spec?.paper && other.spec?.idDigits === use.spec?.idDigits)) continue;
         const f = fitMarkers(other, found, centre);
-        if (f && f.used.length > fm.used.length) { use = other; fm = f; better = true; }
+        if (!f) continue;
+        const r = rank(f, other);
+        if (r > bestRank + 0.01) { use = other; fm = f; bestRank = r; better = true; }
       }
-      futile = better ? null : { sig, at: t0 };
+      if (fm && fm.used.length >= 4) futile = better ? null : { sig, at: t0 };
     }
   }
   if (!fm) return none();
-  if (fm.used.length >= 5) tracked = { key, L: use };
+  if (fm.used.length >= 5 && fm.used.some(m => m.id >= 5) && fm.used.some(m => m.id <= 4)) tracked = { key, L: use };
   const M = use.markers, tl = M[0], tr = M[2], br = M[7], bl = M[5];
   const quad = ([[tl.x, tl.y], [tr.x + tr.s, tr.y], [br.x + br.s, br.y + br.s], [bl.x, bl.y + bl.s]] as Pt[]).map(p => apply(fm!.h, p));
   const ids = fm.used.map(m => m.id).sort((a, b) => a - b);
