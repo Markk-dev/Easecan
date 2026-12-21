@@ -371,10 +371,34 @@ a.sr:focus {
   transition: stroke-dashoffset .5s var(--ease-out);
 }
 
+/* the logo: the mark (BrandMark in components/Nav.tsx) and the name beside it. In the navs the name folds away on
+   phones and small tablets; the footer and the landing film's laptop keep it. */
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: .2em;
+  line-height: 1;
+}
+
 .brand-mark {
   flex: none;
   display: block;
-  color: var(--brand);
+  width: .81em;
+  height: 1em;
+  overflow: visible;
+}
+
+/* on the clay footer the mark is drawn in cream, the clay showing through its face */
+.lp-end .brand-mark {
+  --mk-band: #fffdf8;
+  --mk-face: transparent;
+  --mk-eye: #fffdf8;
+}
+
+@media (max-width: 767px) {
+  .logo[data-fold] .brand-word {
+    display: none;
+  }
 }
 
 .nav-links {

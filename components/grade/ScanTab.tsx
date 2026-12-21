@@ -298,7 +298,7 @@ export default function ScanTab({
       )}
 
       {on && reader && (
-        <Scanner e={e} reader={reader} linked={linkedMode} count={papers.length}
+        <Scanner e={e} reader={reader} linked={linkedMode}
           save={camSave} finish={finish} undo={remove} review={review} onClose={closeCam} />
       )}
     </div>

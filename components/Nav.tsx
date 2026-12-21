@@ -3,9 +3,10 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import Ico, { IcoName } from '@/components/icons';
+import { MARK_BAND, MARK_EYES, MARK_FACE, MARK_VIEW } from '@/components/mark';
 
-/** Easecan's mark: a tick on a clay tile, the tile drawn like the app's buttons (an ink edge, a hard ink shadow, corners
-    a little uneven). It reads at 20px in a tab and stays itself on paper or on the clay footer. */
+/** The app icon's tile: a tick on clay, drawn like the app's buttons (an ink edge, a hard ink shadow, corners a little
+    uneven). public/icons and the browser tab still follow it; the logo on the pages is the mark below. */
 const TILE = 'M8.2 1.6c4.4-.3 8.2-.3 11.2.1 3.8.3 5.9 2.3 6.1 6.1.3 4.2.3 7.8-.1 11.4-.3 3.8-2.3 6-6.1 6.2-4.3.3-7.9.3-11.4-.1-3.8-.3-6-2.3-6.2-6.1-.3-4.2-.3-7.8.1-11.6.3-3.7 2.6-5.7 6.4-6Z';
 export function LogoMark({ size = 26, className }: { size?: number; className?: string }) {
   return (
@@ -17,9 +18,27 @@ export function LogoMark({ size = 26, className }: { size?: number; className?: 
   );
 }
 
-/** Brand: the name in a teacher's handwriting. The tile above (LogoMark) stays for the app icon and the browser tab. */
-export function Logo({ h = 24 }: { h?: number }) {
-  return <span className="brand-word" style={{ fontSize: Math.round(h * 1.3) }}>Easecan</span>;
+/** Easecan's mark (components/mark.ts): the first Easecan logo, a six-sided speech bubble with two upright eyes, in
+    clay and cream. Its colours are variables, so the clay footer can draw it in cream. */
+export function BrandMark({ className = 'brand-mark' }: { className?: string }) {
+  return (
+    <svg className={className} viewBox={MARK_VIEW} aria-hidden focusable="false">
+      <path d={MARK_BAND} fillRule="evenodd" style={{ fill: 'var(--mk-band, #c96442)' }} />
+      <path d={MARK_FACE} style={{ fill: 'var(--mk-face, #fffdf8)' }} />
+      {MARK_EYES.map(([x, y, w, h], i) => <rect key={i} x={x} y={y} width={w} height={h} rx={w / 2} style={{ fill: 'var(--mk-eye, #c96442)' }} />)}
+    </svg>
+  );
+}
+
+/** Brand: the mark, and beside it the name in a teacher's handwriting. In a nav (fold) the name gives way to the mark
+    alone on phones and small tablets, below 768px; the nav's links carry the name in their aria-label. */
+export function Logo({ h = 24, fold = false }: { h?: number; fold?: boolean }) {
+  return (
+    <span className="logo" data-fold={fold || undefined} style={{ fontSize: Math.round(h * 1.3) }}>
+      <BrandMark />
+      <span className="brand-word">Easecan</span>
+    </span>
+  );
 }
 
 /** A pen stroke under a nav link: it draws itself in on hover and stays under the page you are on. Three strokes, so
@@ -65,7 +84,7 @@ function SiteNav({ at }: { at: string }) {
       <div className="wrap lp-nav-in">
         <Link href="/" className="brand" aria-label={at === '/' ? 'Easecan home' : 'Back to Easecan'}>
           {at !== '/' && <Ico n="left" s={19} className="brand-back" />}
-          <Logo h={26} />
+          <Logo h={26} fold />
         </Link>
         <nav className="lp-links" aria-label="Site">{SITE_LINKS.map((l, i) => link(l, i, 'lp-nl'))}</nav>
         <div className="lp-nav-end">
@@ -103,7 +122,7 @@ export default function Nav() {
         <div className="nav-in">
           <Link href="/grade/" className="brand" aria-label={phone ? 'Back to Exams' : 'Easecan'}>
             <Ico n="left" s={19} className="brand-back" />
-            <Logo h={24} />
+            <Logo h={24} fold />
           </Link>
           <div id="nav-sections" className="nav-sections" />
         </div>
@@ -119,7 +138,7 @@ export default function Nav() {
         <div className="nav-in">
           <Link href={brandHref} className="brand" aria-label={brandLabel}>
             <Ico n="left" s={19} className="brand-back" />
-            <Logo h={24} />
+            <Logo h={24} fold />
           </Link>
           <div id="nav-sections" className="nav-sections" />
           <div className="nav-links">

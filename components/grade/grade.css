@@ -381,9 +381,12 @@ body[data-cam] :is(.g-dlg-back, .g-dlg, [data-slot=drawer-overlay], [data-slot=d
 .cam-marks { fill: rgba(255, 255, 255, .22); stroke: #fff; stroke-width: 1.5; }
 .cam-thumb { position: absolute; z-index: 3; opacity: 0; border-radius: 4px; pointer-events: none; will-change: transform, opacity; }
 
-/* the bar: buttons drawn with the frame's own fine paper line, so they belong to it. Each fills with paper when pressed
-   or on; the light, when on, stays filled */
-.cam-bot { position: absolute; z-index: 5; left: calc(var(--fx) + 4px); right: calc(var(--fx) + 4px); bottom: var(--fb); height: var(--bar); display: flex; align-items: center; gap: 10px; }
+/* the bar: back on the left, Retake in the very middle, sound and light on the right. The round buttons are drawn with
+   the frame's own fine paper line, so they belong to it; each fills with paper when pressed or on, and the light, when
+   on, stays filled */
+.cam-bot { position: absolute; z-index: 5; left: calc(var(--fx) + 4px); right: calc(var(--fx) + 4px); bottom: var(--fb); height: var(--bar);
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; }
+.cam-back { justify-self: start; } .cam-tools { justify-self: end; }
 .cam-btn { position: relative; display: grid; place-items: center; flex: none; width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #fffdf8; cursor: pointer;
   transition: background-color .25s var(--ease-io), color .25s var(--ease-io), transform .3s var(--ease-spring); -webkit-tap-highlight-color: transparent; }
 .cam-btn:hover { background: rgba(255, 253, 248, .1); }
@@ -396,14 +399,23 @@ body[data-cam] :is(.g-dlg-back, .g-dlg, [data-slot=drawer-overlay], [data-slot=d
 .cam-btn[aria-pressed=false] { color: rgba(255, 253, 248, .6); }
 .cam-btn.cam-light[aria-pressed=true] { background: #fffdf8; color: var(--ink); }
 .cam-btn.cam-light[aria-pressed=true] .ico path { fill: currentColor; }
-.cam-count { margin-inline: auto; padding: 8px 13px; border-radius: 99px; background: rgba(255, 253, 248, .08); color: rgba(255, 253, 248, .86); font-size: 13px; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Retake: a paper-white pill with the app's own depth, the landing page's buttons made quieter: it stands on a small hard
+   clay edge, and a press sets it down onto it. Dim and flat while there is nothing to take again. */
+.cam-retake { --edge: color-mix(in srgb, var(--brand) 80%, #0c0c0b); justify-self: center; display: inline-flex; align-items: center; gap: 7px; height: 42px; padding: 0 19px 0 15px;
+  border: 1.5px solid var(--ink); border-radius: 99px; background: #fffdf8; color: var(--ink); font: 600 14.5px/1 var(--font-sans); letter-spacing: -.005em; white-space: nowrap;
+  cursor: pointer; box-shadow: 2px 2px 0 var(--edge); -webkit-tap-highlight-color: transparent;
+  transition: transform .18s var(--ease-out), box-shadow .18s var(--ease-out), opacity .3s var(--ease-io); }
+.cam-retake .ico { flex: none; }
+@media (hover: hover) { .cam-retake:not(:disabled):hover { transform: translate(-.5px, -.5px); box-shadow: 2.5px 2.5px 0 var(--edge); } }
+.cam-retake:not(:disabled):active { transform: translate(1.5px, 1.5px); box-shadow: .5px .5px 0 var(--edge); transition-duration: .08s; }
+.cam-retake:focus-visible { outline: 2px solid #fffdf8; outline-offset: 3px; }
+.cam-retake:disabled { opacity: .3; box-shadow: none; cursor: default; }
 @media (orientation: landscape) and (max-height: 540px) {
   .cam { --ft: max(8px, env(safe-area-inset-top)); --fb: max(8px, env(safe-area-inset-bottom)); --fx: max(10px, env(safe-area-inset-left)); --bar: 90px;
     --view: var(--ft) calc(var(--fx) + var(--bar)) var(--fb) var(--fx); }
-  .cam-bot { left: auto; right: var(--fx); top: var(--ft); bottom: var(--fb); width: var(--bar); height: auto; flex-direction: column; justify-content: center; }
-  .cam-back { order: 3; } .cam-tools { flex-direction: column; } .cam-count { margin-block: auto; padding: 7px 9px; font-size: 12px; }
-  .cam .isl { inset-inline: var(--fx) calc(var(--fx) + var(--bar)); }
-  .cam .isl-burst { left: calc((100% - var(--bar)) / 2); }
+  .cam-bot { left: auto; right: var(--fx); top: var(--ft); bottom: var(--fb); width: var(--bar); height: auto; grid-template: 1fr auto 1fr / auto; justify-items: center; }
+  .cam-tools { order: 1; align-self: start; justify-self: center; flex-direction: column; } .cam-retake { order: 2; } .cam-back { order: 3; align-self: end; justify-self: center; }
+  .cam-retake { height: 38px; padding: 0 12px; font-size: 13.5px; } .cam-retake .ico { display: none; }
 }
 
 /* the island: a small dark pill that says what to do. It opens sideways into one slim row when a paper arrives, about as
@@ -413,14 +425,69 @@ body[data-cam] :is(.g-dlg-back, .g-dlg, [data-slot=drawer-overlay], [data-slot=d
   transition: width .5s var(--ease-spring), border-radius .4s var(--ease-io); }
 .isl:is([data-phase=got], [data-phase=partial]) { width: min(350px, calc(100% - 24px)); border-radius: 25px; }
 .isl[data-phase=got] { animation: islGot .8s var(--ease-spring); }
-.cam .isl[data-phase=got] { animation: none; } /* in the scanner the landing is a timeline (components/grade/motion.ts) */
+/* In the scanner the island is a notch. It hangs from the picture's top edge the way a phone's notch hangs from its
+   screen: the bezel's own dark runs down into the picture, and the frame's fine line goes round it, with a small inward
+   curve at each shoulder where it leaves the edge. It opens wider and lower when a paper arrives, and lower still for a
+   name. The dark and the line are pieces (.isl-shape) of flat colour or fixed corners, laid out at the island's size; a
+   change of size only slides the corners and stretches the straight runs, as transforms (components/grade/notch.ts), so
+   nothing is laid out while it moves. Its widest leaves the frame's round corners clear. */
+.cam .isl { --R: 19px; --S: 8px; --t: 1.5px; --dark: #0c0c0b; --line: rgba(255, 253, 248, .72);
+  inset: var(--ft) var(--fx) auto; max-width: calc(100% - 2 * var(--fx) - 2 * (24px + var(--S) + var(--t) + 2px));
+  border-radius: 0; background: none; box-shadow: none; transition: none; animation: none; }
+.cam .isl[data-steady] { --line: var(--brand); }
+.cam .isl:is([data-phase=got], [data-phase=partial]) { width: 350px; border-radius: 0; }
+.isl-shape { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.isl-shape i { position: absolute; display: block; transition: background-color .5s var(--ease-io), border-color .5s var(--ease-io); }
+.isl-shape { --o: 2px; } /* the dark pieces reach under their neighbours, so no seam ever lets the picture through */
+.isl-shape [data-p=b] { inset: calc(-1 * var(--o)) 0 calc(var(--R) - var(--o)); background: var(--dark); transform-origin: 50% 0; }
+.isl-shape [data-p=bm] { left: calc(var(--R) - var(--o)); right: calc(var(--R) - var(--o)); bottom: 0; height: var(--R); background: var(--dark); transform-origin: 50% 0; }
+.isl-shape [data-p=bm]::after { content: ''; position: absolute; left: var(--o); right: var(--o); top: 100%; height: var(--t); background: var(--line); transition: background-color .5s var(--ease-io); }
+/* a bottom corner: a quarter of a dark disc with the line round it as a shadow; a border here (a curve whose other
+   sides have none) would leave a hairline of the line's colour along its straight edges */
+.isl-shape :is([data-p=bl], [data-p=br]) { bottom: calc(-1 * var(--t)); width: calc(var(--R) + var(--t)); height: calc(var(--R) + var(--t)); overflow: hidden; }
+.isl-shape [data-p=bl] { left: calc(-1 * var(--t)); } .isl-shape [data-p=br] { right: calc(-1 * var(--t)); }
+.isl-shape :is([data-p=bl], [data-p=br])::before { content: ''; position: absolute; top: calc(-1 * var(--R)); width: calc(2 * var(--R)); height: calc(2 * var(--R));
+  border-radius: 50%; background: var(--dark); box-shadow: 0 0 0 var(--t) var(--line); transition: box-shadow .5s var(--ease-io); }
+.isl-shape [data-p=bl]::before { left: var(--t); } .isl-shape [data-p=br]::before { right: var(--t); }
+.isl-shape :is([data-p=l], [data-p=r]) { top: calc(var(--S) + var(--t)); bottom: var(--R); width: var(--t); background: var(--line); transform-origin: 50% 0; }
+.isl-shape [data-p=l] { left: calc(-1 * var(--t)); } .isl-shape [data-p=r] { right: calc(-1 * var(--t)); }
+/* a shoulder: a ring round the corner of the picture it curves past, with the dark beyond it */
+.isl-shape :is([data-p=tl], [data-p=tr]) { top: calc(-1 * var(--o)); width: calc(var(--S) + var(--t)); height: calc(var(--S) + var(--t) + var(--o)); overflow: hidden; }
+.isl-shape [data-p=tl] { left: calc(-1 * (var(--S) + var(--t))); } .isl-shape [data-p=tr] { right: calc(-1 * (var(--S) + var(--t))); }
+.isl-shape :is([data-p=tl], [data-p=tr])::before { content: ''; position: absolute; top: var(--o); width: calc(2 * (var(--S) + var(--t))); height: calc(2 * (var(--S) + var(--t)));
+  box-sizing: border-box; border: var(--t) solid var(--line); border-radius: 50%; box-shadow: 0 0 0 calc(var(--S) + var(--t)) var(--dark); transition: border-color .5s var(--ease-io); }
+.isl-shape [data-p=tl]::before { right: 0; } .isl-shape [data-p=tr]::before { left: 0; }
+/* what the notch says comes in a beat after its shape moves, once the shape is most of the way there, so it never shows
+   outside it: the score when the notch has opened (components/grade/notch.ts: a 0.1 s dip, then 0.5 s of opening) */
+.cam .isl-hint { animation: islIn .26s .06s var(--ease-out) backwards; }
+.cam .isl-got { animation: islIn .26s .27s var(--ease-out) backwards; }
+.cam .isl-name { animation-delay: .2s; }
+.cam .isl-more { transition: none; }
+@media (orientation: landscape) and (max-height: 540px) { .cam .isl { inset-inline: var(--fx) calc(var(--fx) + var(--bar)); } }
 @keyframes islGot { 0% { scale: .9; } 55% { scale: 1.03; } 100% { scale: 1; } }
 @keyframes pulse { 50% { opacity: .3; transform: scale(.7); } }
 .isl-pill { display: flex; align-items: center; gap: 8px; min-width: 0; height: 38px; padding: 0 15px 0 13px; font-size: 13.5px; font-weight: 500; white-space: nowrap; }
+/* the landing page's film keeps a blinking dot in its pill; the scanner's pill has the mark instead (below) */
 .isl-pill i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #9a958e; animation: islBlink 2s var(--ease-io) infinite; transition: background-color .4s; }
-.isl-pill i[data-steady] { background: var(--brand); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 25%, transparent); }
 @keyframes islBlink { 50% { opacity: .25; } }
 .isl-pill .isl-link { margin-left: 4px; padding: 10px 0; }
+/* the mark in the notch (components/grade/Buddy.tsx) sits over a gap the pill and the rows leave for it at the notch's
+   left; the notch's own move carries it along (components/grade/notch.ts). Each piece holds one transform. */
+.isl-gap { flex: none; display: block; width: 18px; height: 1px; }
+.isl-row .isl-gap { width: 36px; height: 36px; }
+.isl-bud { position: absolute; z-index: 1; left: 7px; top: 7px; width: 36px; height: 36px; pointer-events: none; }
+.bud, .bud-me, .bud-pose, .bud-breath, .bud-eyes, .bud-spark, .bud-spin, .bud-spin i, .bud-ring, .bud-ring-pose { position: absolute; inset: 0; }
+.bud-pose { transform-origin: 50% 70%; }
+.bud-breath { transform-origin: 50% 94%; }
+.bud-body { position: absolute; left: 50%; top: 50%; width: 27.5px; height: 34px; margin: -17px 0 0 -13.75px; }
+.bud-body svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.bud-body path { fill: var(--brand); } .bud-body path + path { fill: #fffdf8; }
+.bud-eye { position: absolute; display: block; }
+.bud-eye b { position: absolute; inset: 0; border-radius: 99px; background: var(--brand); }
+/* the spark: eight rays from its middle, four long and four short, each growing from the centre */
+.bud-spin b { position: absolute; left: 50%; top: 50%; width: 15px; height: 3.4px; margin-top: -1.7px; border-radius: 2px; background: var(--brand); transform-origin: 0 50%; }
+.bud-spin i:nth-child(2n) b { width: 10.5px; height: 2.6px; margin-top: -1.3px; background: #e8957a; }
+.bud-ring, .bud-ring-pose { display: grid; place-items: center; }
 .isl[data-phase=read] .isl-pill i { background: #fff; animation: none; }
 .isl-got { display: grid; animation: islIn .3s .1s var(--ease-out) backwards; }
 @keyframes islIn { from { opacity: 0; } }
@@ -432,7 +499,7 @@ button.isl-txt { cursor: pointer; border-radius: 8px; }
 button.isl-txt:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 .isl-txt b { display: block; font-size: 14.5px; font-weight: 600; line-height: 1.2; letter-spacing: -.005em; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .isl-txt span { display: block; color: rgba(255, 255, 255, .62); font-size: 11.5px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.isl-part { padding-left: 14px; }
+.isl-part .isl-txt { padding-left: 6px; }
 .isl-btn { flex: none; height: 36px; padding: 0 13px; border: 0; border-radius: 99px; background: rgba(255, 255, 255, .13); color: #fff; font: 600 13px/1 var(--font-sans); white-space: nowrap; cursor: pointer;
   transition: background-color .2s, transform .2s var(--ease-spring); -webkit-tap-highlight-color: transparent; }
 .isl-btn:hover { background: rgba(255, 255, 255, .2); }
@@ -455,21 +522,31 @@ button.isl-txt:focus-visible { outline: 2px solid var(--brand); outline-offset: 
 .isl-warn { display: flex; align-items: center; gap: 7px; margin: 0; padding: 1px 14px 11px; color: rgba(255, 255, 255, .8); font-size: 12.5px; }
 .isl-warn svg { flex: none; color: #f0a888; } .isl-warn span { flex: 1; }
 .isl-link { padding: 0; border: 0; background: none; color: #fff; font: 600 13px/1.3 var(--font-sans); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-/* a paper lands like a drop in water: the island dips and rises, fine rings run out on the compositor via waapi.animate
-   (components/grade/motion.ts), followed by two small-raster light waves and a few sparks. Only transforms and opacity move. */
+/* the splash: a paper landing in the notch. One clay wave runs out from under it, quick at first and slow to fade, the
+   picture bending under it (.cam-warp, below); inside the picture, under the notch and the frame's line, no white in it.
+   Transform and opacity only, as CSS keyframes, so the compositor plays them even while the page is busy. Growth and
+   fading are two animations, each with its own curve: the wave is out in half a second, then lingers as it fades. */
+.cam-burst { position: absolute; z-index: 4; left: 50%; top: 36px; width: 0; height: 0; pointer-events: none; }
+.cam-wave { position: absolute; left: -90px; top: -90px; width: 180px; height: 180px; border-radius: 50%; opacity: 0;
+  background: radial-gradient(closest-side, transparent 56%, color-mix(in srgb, var(--brand) 64%, transparent) 81%, transparent 100%);
+  animation: camWaveGrow 2.4s .08s cubic-bezier(.16, 1, .3, 1) both, camWaveFade 2.4s .08s linear both; }
+@keyframes camWaveGrow { from { transform: scale(.28); } to { transform: scale(3); } }
+@keyframes camWaveFade { 0% { opacity: 0; } 6% { opacity: .95; } 30% { opacity: .66; } 65% { opacity: .26; } 100% { opacity: 0; } }
+/* under the wave the picture bends, the way a drop bends what lies under water: a disc of a still of the picture (drawn
+   once as the paper lands, components/grade/Scanner.tsx), its edge under the wave's brightest band, magnified about the
+   notch just enough that the picture at that edge moves a few pixels out. So a small step in the picture runs out with
+   the wave, and behind it the picture swells a little and settles. The disc grows by scale while the still inside it
+   shrinks back almost as much: two transforms and an opacity, played by the compositor. Its round edge is a plain
+   rounded clip, not a mask (a mask on a growing layer cost the GPU as much again as the whole landing). Under the
+   dimming, like the picture. */
+.cam-warp { position: absolute; left: calc(50% - 73px); top: -37px; width: 146px; height: 146px; border-radius: 50%; overflow: hidden; opacity: 0; pointer-events: none; }
+.cam-warp canvas { position: absolute; display: block; }
+/* the landing page's film keeps its own floating island and its one clay wave (components/landing/film.tsx, animated there) */
 .isl-burst { position: absolute; z-index: 4; left: 50%; top: calc(var(--ft, 12px) + 37px); width: 0; height: 0; pointer-events: none; }
-.isl-ring { position: absolute; left: -80px; top: -80px; width: 160px; height: 160px; box-sizing: border-box; border: 1.5px solid rgba(255, 253, 248, .85); border-radius: 50%; opacity: 0; }
-.isl-wave { position: absolute; left: -180px; top: -180px; width: 360px; height: 360px; border-radius: 50%; opacity: 0; background: radial-gradient(closest-side, transparent 52%, rgba(255, 253, 248, .5) 78%, transparent 100%); } /* the light in the landing page's film (components/landing/film.tsx), animated there */
-.isl-wave.two { background: radial-gradient(closest-side, transparent 60%, color-mix(in srgb, var(--brand) 55%, transparent) 84%, transparent 100%); }
-.cam-wave { left: -80px; top: -80px; width: 160px; height: 160px; animation: islWave 1.45s .2s var(--ease-out) forwards; }
-.cam-wave.two { animation-delay: .42s; }
-@keyframes islWave { 0% { opacity: .9; transform: scale(.45); } 100% { opacity: 0; transform: scale(3.4); } }
-.isl-burst b { position: absolute; left: -2px; top: -2px; width: 4px; height: 4px; border-radius: 50%; background: #fffdf8; opacity: 0; transform: rotate(var(--a)) translateX(30px); animation: islSpark 1.15s calc(var(--w) + .2s) var(--ease-out) forwards; }
-.isl-burst b:nth-of-type(3n) { background: var(--brand); }
-@keyframes islSpark { 0% { opacity: 1; transform: rotate(var(--a)) translateX(30px) scale(1); } 100% { opacity: 0; transform: rotate(var(--a)) translateX(calc(30px + var(--d))) scale(.3); } }
+.isl-wave { position: absolute; left: -180px; top: -180px; width: 360px; height: 360px; border-radius: 50%; opacity: 0; background: radial-gradient(closest-side, transparent 60%, color-mix(in srgb, var(--brand) 55%, transparent) 84%, transparent 100%); }
 /* a toast never covers the camera; the island says it instead */
 body[data-cam] .toasts { display: none; }
-@media (prefers-reduced-motion: reduce) { .isl, .isl-got, .isl-name, .cam-guides i, .isl-pill i { animation: none !important; transition: none !important; } .isl-more { transition: none; } .isl-burst { display: none; } }
+@media (prefers-reduced-motion: reduce) { .isl, .isl-got, .isl-name, .cam-guides i, .isl-pill i { animation: none !important; transition: none !important; } .isl-more { transition: none; } .isl-burst, .cam-burst, .cam-warp { display: none; } }
 .score-ring { --p: 0; --c: var(--ink); flex: none; width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 16px; font-variant-numeric: tabular-nums; color: var(--ink);
   background: radial-gradient(closest-side, #fffdf8 79%, transparent 81% 100%), conic-gradient(var(--c) calc(var(--p) * 1%), rgba(31, 30, 29, .1) 0); }
 .score-ring[data-pass=false] { --c: var(--brand); }

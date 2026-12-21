@@ -300,7 +300,7 @@ function Tablet() {
         <i className="fm-flash" />
         <div className="tb-app">
           <div className="cam fm-camui" data-phase="find">
-            <div className="isl-burst"><i className="isl-wave fm-wave" /><i className="isl-wave two fm-wave" /></div>
+            <div className="isl-burst"><i className="isl-wave fm-wave" /></div>
             <div className="isl fm-isl" data-phase="find">
               <div className="isl-pill fm-pill"><i /><span className="fm-hints"><span className="fm-h1">Point at a sheet</span><span className="fm-h2">Hold still</span><span className="fm-h3">Got it</span><span className="fm-h4">Next sheet</span></span></div>
               <div className="isl-got fm-got">

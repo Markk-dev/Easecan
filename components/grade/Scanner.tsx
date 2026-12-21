@@ -16,12 +16,14 @@
       and, when those agree, by the handwriting on its name line, so two students with the same score, or two perfect
       papers, are both taken.
    Closing the scanner cancels a reading under way: nothing is saved after it is gone. */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import Ico from '@/components/icons';
 import { GradeExam, layoutOf, Paper, paperVerdict, rosterNames, scorePaper } from '@/lib/omr/store';
 import { comparePapers, MAX_FRAMES, settle, type ScanResult } from '@/lib/omr/scan';
 import { toast } from '@/lib/toast';
 import { beep, Frame, Reader } from './reader';
+import { useNotch } from './notch';
+import Buddy, { type Mood } from './Buddy';
 
 type Pt = [number, number];
 /** a sheet in view, in video pixels: q through the corner markers, edge the paper's own corners, ppm pixels per mm */
@@ -136,13 +138,15 @@ async function openCamera(v: HTMLVideoElement, live: () => boolean, hold: (s: Me
 
 const moved = (a: Box, b: Box, k: number) => Math.hypot(a.cx - b.cx, a.cy - b.cy) > a.size * k || Math.abs(a.size - b.size) > a.size * k;
 /** what the island says while it waits */
-const FIND = 'Point at a sheet', FIT = 'Fit the whole sheet in', NEXT = 'Show the next sheet';
+const FIND = 'Point at a sheet', FIT = 'Fit the whole sheet in', NEXT = 'Show the next sheet', AGAIN = 'Show that sheet again';
+/** what the notch says while a sheet is in view but not yet read: the mark in the notch is a spark by then */
+const SEEN = new Set([FIT, 'Move closer', 'Closer reads better', 'Hold still', 'Hold it flat, in good light']);
 
 /** the paper just saved, and what became of it since: where it lies (box; null once it moved) and whether it left the view */
 type Last = { read: ScanResult; box: Box | null; left: boolean };
 
-export default function Scanner({ e, reader, linked, count, save, finish, undo, review, onClose }: {
-  e: GradeExam; reader: Reader; linked: boolean; count: number;
+export default function Scanner({ e, reader, linked, save, finish, undo, review, onClose }: {
+  e: GradeExam; reader: Reader; linked: boolean;
   /** save: keep a read (a linked phone holds it, unsent); finish: the teacher moved on, with the name typed for it (or '') */
   save: (r: ScanResult) => Saved; finish: (id: string, name: string) => void; undo: (id: string) => void; review?: (id: string) => void; onClose: () => void;
 }) {
@@ -178,7 +182,10 @@ export default function Scanner({ e, reader, linked, count, save, finish, undo, 
   const waiting = useRef<(Last & { checked: number }) | null>(null);
   /** the papers of this sitting, to tell a paper scanned twice from two papers with the same answers */
   const sitting = useRef<Pick<ScanResult, 'answers' | 'strip'>[]>([]);
+  /** the last paper this camera took, while it can still be taken again (Retake), and its place in the sitting */
+  const [retakeId, setRetakeId] = useState<string | null>(null); const lastSeat = useRef<(typeof sitting.current)[number] | null>(null);
   const reduce = useRef(false);
+  useNotch(island);
 
   // the camera's picture fills the frame (object-fit: cover, a little cut off at two sides); this maps a video pixel to
   // the stage
@@ -323,7 +330,8 @@ export default function Scanner({ e, reader, linked, count, save, finish, undo, 
     const alike = sitting.current.map(x => comparePapers(x, res));
     const maybe = alike.includes('maybe') || (!!out.dup && !alike.length);
     const note = alike.includes('same') ? 'same' : maybe && s.score < s.total ? 'maybe' : null; // two perfect papers are nothing to remark on
-    sitting.current = [{ answers: res.answers, strip: res.strip }, ...sitting.current].slice(0, 150);
+    const seat = { answers: res.answers, strip: res.strip }; sitting.current = [seat, ...sitting.current].slice(0, 150);
+    lastSeat.current = seat; setRetakeId(out.paper.id);
     const held = last.current = { read: res, box, left: false };
     // the beep and the flash the moment the paper is read; the look below only places the paper that flies
     if (soundOn.current) beep(true); else navigator.vibrate?.(30);
@@ -371,6 +379,20 @@ export default function Scanner({ e, reader, linked, count, save, finish, undo, 
     nameBox.current?.blur(); setGot(null); setPartial(null); setNaming(false); setName(''); setSteady(false); setAgain(false);
     setHint(NEXT); go('find');
   };
+
+  /** Retake: the last paper is taken back (a linked phone that still holds it never sends it) and the same sheet may be
+      read again at once. While a paper is only partly read, it is Retry. */
+  const retake = () => {
+    if (phaseRef.current === 'partial') { setPartial(null); setHint(FIND); go('find'); return; }
+    if (!retakeId || phaseRef.current === 'read') return;
+    undo(retakeId); setRetakeId(null);
+    const seat = lastSeat.current; lastSeat.current = null; if (seat) sitting.current = sitting.current.filter(x => x !== seat);
+    last.current = null; waiting.current = null;
+    const t = thumb.current; if (t) { t.getAnimations().forEach(a => a.cancel()); t.style.opacity = '0'; }
+    nameBox.current?.blur(); setGot(null); setPartial(null); setNaming(false); setName(''); setSteady(false); setAgain(false);
+    setHint(AGAIN); go('find');
+  };
+  const canRetake = phase === 'partial' || (!!retakeId && (phase === 'find' || phase === 'got'));
 
   /** closing with a paper still open keeps the name typed so far (and sends a held paper) */
   const close = () => { if (got) finish(got.paper.id, name.trim()); onClose(); };
@@ -547,6 +569,13 @@ export default function Scanner({ e, reader, linked, count, save, finish, undo, 
   // many marks are left to check: Next sending it on goes without saying)
   const check = verdict === 'check' && !!s?.flags;
   const under = !s ? '' : [check ? 'Before pass or fail' : !s.total ? 'No answer key yet' : linked ? '' : 'Saved', !check && s.flags ? `${s.flags} to check` : !check && got?.note === 'maybe' ? 'same answers as another' : ''].filter(Boolean).join(' · ');
+  // the mark in the notch (components/grade/Buddy.tsx): looking about or asleep with nothing in view, a spark once a
+  // sheet is, quicker while it is read, the score's ring once it is scored, unsure of a sheet that looks scanned already
+  const mood: Mood = phase === 'got' ? (got?.note === 'same' ? 'doubt' : 'score') : phase === 'partial' ? 'squint' : phase === 'read' ? 'read'
+    : again ? 'unsure' : steady || (phase === 'find' && SEEN.has(hint)) ? 'hold' : 'idle';
+  const ring = phase === 'got' && s
+    ? <div className="score-ring" data-pass={pass} style={{ '--p': s.total ? Math.round((100 * s.score) / s.total) : 100 } as React.CSSProperties}>{s.total ? s.score : <Ico n="check" s={15} />}</div>
+    : null;
   const said = s && <><b>{!s.total ? 'Saved' : check ? `Check ${s.flags} mark${s.flags > 1 ? 's' : ''}` : pass ? 'Passed' : 'Failed'}</b><span>{under}</span></>;
 
   return (
@@ -560,14 +589,16 @@ export default function Scanner({ e, reader, linked, count, save, finish, undo, 
         </div>
         <i ref={flash} className="cam-flash" aria-hidden />
         <canvas ref={thumb} className="cam-thumb" aria-hidden />
+        {phase === 'got' && got && <Burst key={got.paper.id} video={video} stage={stage} />}
       </div>
 
-      {phase === 'got' && got && <Burst key={got.paper.id} island={island} />}
-      <div ref={island} className="isl" data-phase={phase} data-naming={naming || undefined} aria-live="polite">
+      <div ref={island} className="isl" data-phase={phase} data-naming={naming || undefined} data-steady={steady || undefined} aria-live="polite">
+        <i className="isl-shape" aria-hidden><i data-p="b" /><i data-p="bm" /><i data-p="bl" /><i data-p="br" /><i data-p="l" /><i data-p="r" /><i data-p="tl" /><i data-p="tr" /></i>
+        <Buddy mood={mood} big={phase === 'got' || phase === 'partial'} ring={ring} />
         {phase === 'got' && got && s ? (
           <form className="isl-got" onSubmit={ev => { ev.preventDefault(); next(); }}>
             <div className="isl-row">
-              <div className="score-ring" data-pass={pass} style={{ '--p': s.total ? Math.round((100 * s.score) / s.total) : 100 } as React.CSSProperties}>{s.total ? s.score : <Ico n="check" s={15} />}</div>
+              <span className="isl-gap" />
               {review && !linked
                 ? <button type="button" className="isl-txt" aria-label={`${s.score} of ${s.total}. Review this paper`} onClick={() => { close(); review(got.paper.id); }}>{said}</button>
                 : <div className="isl-txt">{said}</div>}
@@ -584,25 +615,26 @@ export default function Scanner({ e, reader, linked, count, save, finish, undo, 
             </div></div>
             {got.note === 'same' && !naming && (
               <p className="isl-warn"><Ico n="warn" s={15} /><span>This paper looks scanned already.</span>
-                <button type="button" className="isl-link" onClick={() => { undo(got.paper.id); next(false); }}>Undo</button></p>
+                <button type="button" className="isl-link" onClick={() => { undo(got.paper.id); setRetakeId(null); next(false); }}>Undo</button></p>
             )}
           </form>
         ) : phase === 'partial' && partial ? (
           <div className="isl-got">
             <div className="isl-row isl-part">
+              <span className="isl-gap" />
               <div className="isl-txt"><b>{hint}</b><span>Some of it is hidden or dark</span></div>
               <button type="button" className="isl-btn" onClick={() => { setPartial(null); setHint(FIND); go('find'); }}>Retry</button>
               <button type="button" className="isl-btn go" onClick={() => receive(partial, lastBox.current)}>Keep</button>
             </div>
           </div>
         ) : (
-          <div className="isl-pill"><i data-steady={steady || undefined} />{hint}{again && <button type="button" className="isl-link" onClick={() => { waiting.current = null; setAgain(false); }}>Scan again</button>}</div>
+          <div className="isl-pill"><span className="isl-gap" /><span key={hint} className="isl-hint">{hint}</span>{again && <button type="button" className="isl-link" onClick={() => { waiting.current = null; setAgain(false); }}>Scan again</button>}</div>
         )}
       </div>
 
       <div className="cam-bot">
         <button type="button" className="cam-btn cam-back" onClick={close} aria-label="Back"><Ico n="left" s={22} /></button>
-        <span className="cam-count">{count} {linked ? 'sent' : 'scanned'}</span>
+        <button type="button" className="cam-retake" onClick={retake} disabled={!canRetake}><Ico n="refresh" s={17} />Retake</button>
         <div className="cam-tools">
           <button type="button" className="cam-btn" aria-pressed={sound} aria-label={sound ? 'Turn the sound off' : 'Turn the sound on'} onClick={mute}><Ico n={sound ? 'sound' : 'soundOff'} s={21} /></button>
           {torch !== null && <button type="button" className="cam-btn cam-light" aria-pressed={torch} aria-label={torch ? 'Turn the light off' : 'Turn the light on'} onClick={light}><Ico n={torch ? 'flash' : 'flashOff'} s={21} /></button>}
@@ -612,26 +644,54 @@ export default function Scanner({ e, reader, linked, count, save, finish, undo, 
   );
 }
 
-/** a paper lands in the island like a drop in water: the island dips and rises, fine rings run out on the GPU
-    compositor via waapi.animate (components/grade/motion.ts), followed by two light waves and a few sparks */
-function Burst({ island }: { island: React.RefObject<HTMLDivElement | null> }) {
-  const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = root.current, isl = island.current; if (!el || !isl || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    let dead = false; let tl: { revert: () => void } | null = null;
-    (async () => {
-      // the Anime.js editor, in development only, on ?editor: loaded before the timeline so it sees it
-      if (process.env.NODE_ENV === 'development' && new URLSearchParams(location.search).has('editor')) await import('@animatorkit/editor').catch(() => null);
-      const { paperLands } = await import('./motion'); if (dead) return;
-      tl = paperLands(isl, el.querySelectorAll<HTMLElement>('.isl-ring'));
-    })();
-    return () => { dead = true; tl?.revert(); };
-  }, [island]);
+/** CSS cubic-bezier(x1, y1, x2, y2) as a function of time, for keyframes that must follow a CSS ease exactly */
+function bezier(x1: number, y1: number, x2: number, y2: number) {
+  const f = (a: number, b: number, t: number) => 3 * a * t * (1 - t) ** 2 + 3 * b * t * t * (1 - t) + t ** 3;
+  return (x: number) => { let lo = 0, hi = 1; for (let i = 0; i < 26; i++) { const m = (lo + hi) / 2; if (f(x1, x2, m) < x) lo = m; else hi = m; } return f(y1, y2, (lo + hi) / 2); };
+}
+/** the wave's growth (grade.css, camWaveGrow): its length, its ease, its sizes; the bend under it keeps step */
+const WAVE_MS = 2400, WAVE_EASE = bezier(0.16, 1, 0.3, 1), WAVE_FROM = 0.28, WAVE_TO = 3;
+/** how far the bend moves the picture at the wave, how far down the picture it can reach, and the disc's radius at
+    scale 1 (grade.css, .cam-warp: 146px across, the wave's brightest band) */
+const WARP_PX = 4, WARP_H = 330, WARP_STEPS = 28, WARP_R = 73;
+/** shares of the wave: the bend lets go from the first and is gone by the second; the disc fades from the third to the
+    last, so by the time it shows through it matches the picture and nothing shows twice */
+const WARP_LET = 0.28, WARP_GONE = 0.46, WARP_FADE = 0.42, WARP_END = 0.6;
+
+/** a paper lands in the notch like a drop in water: one clay wave runs out from under it, quick at first and slow to
+    fade, and under it the picture bends, as water bends what lies under it (grade.css, .cam-warp). Transform and
+    opacity only, so the compositor plays them however busy the page is; inside the picture, so nothing spills past its
+    edge. The bend costs one still of the picture's top, drawn once at its size on screen. */
+function Burst({ video, stage }: { video: RefObject<HTMLVideoElement | null>; stage: RefObject<HTMLDivElement | null> }) {
+  const warp = useRef<HTMLDivElement>(null); const still = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    const w = warp.current, c = still.current, v = video.current, st = stage.current;
+    if (!w || !c || !v || !st || !v.videoWidth || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    // the top of the picture as it shows (object-fit: cover): the bend never reaches lower
+    const W = st.clientWidth, SH = st.clientHeight, H = Math.min(SH, WARP_H);
+    const sc = Math.max(W / v.videoWidth, SH / v.videoHeight), sx = (v.videoWidth - W / sc) / 2, sy = (v.videoHeight - SH / sc) / 2;
+    c.width = Math.round(W); c.height = Math.round(H);
+    try { c.getContext('2d')?.drawImage(v, sx, sy, W / sc, H / sc, 0, 0, c.width, c.height); } catch { return; }
+    // laid where the picture is (the disc's middle is the burst's, 36px down the picture's middle)
+    Object.assign(c.style, { left: `${WARP_R - W / 2}px`, top: `${WARP_R - 36}px`, width: `${W}px`, height: `${H}px`, transformOrigin: `${W / 2}px 36px` });
+    // the disc grows as the wave does while the still inside it shrinks back almost as much: what is left magnifies
+    // the still about the notch just enough to move it WARP_PX outward at the disc's edge, however far out that is.
+    // Then the bend lets go and the picture settles back, and only then does the disc fade. Sampled closely
+    // where the wave is quickest, so between two samples the two scales still multiply to that.
+    const grow: Keyframe[] = [], keep: Keyframe[] = [];
+    for (let i = 0; i <= WARP_STEPS; i++) {
+      const t = (i / WARP_STEPS) ** 1.8, k = WAVE_FROM + (WAVE_TO - WAVE_FROM) * WAVE_EASE(t);
+      const u = Math.min(1, Math.max(0, (t - WARP_LET) / (WARP_GONE - WARP_LET))), m = 1 + Math.min(0.1, (WARP_PX * (1 - u * u * (3 - 2 * u))) / (WARP_R * k));
+      grow.push({ transform: `scale(${k.toFixed(4)})`, offset: t }); keep.push({ transform: `scale(${(m / k).toFixed(4)})`, offset: t });
+    }
+    const o: KeyframeAnimationOptions = { duration: WAVE_MS, delay: 80, fill: 'both' };
+    const all = [w.animate(grow, o), c.animate(keep, o), w.animate([{ opacity: 0 }, { opacity: 1, offset: 0.04 }, { opacity: 1, offset: WARP_FADE }, { opacity: 0, offset: WARP_END }, { opacity: 0 }], o)];
+    return () => all.forEach(a => a.cancel());
+  }, [video, stage]);
   return (
-    <div ref={root} className="isl-burst" aria-hidden>
-      <i className="isl-ring" /><i className="isl-ring" /><i className="isl-ring" />
-      <i className="isl-wave cam-wave" /><i className="isl-wave two cam-wave" />
-      {Array.from({ length: 12 }, (_, i) => <b key={i} style={{ '--a': `${8 + i * 15}deg`, '--d': `${64 + ((i * 37) % 46)}px`, '--w': `${(i * 53) % 180}ms` } as React.CSSProperties} />)}
-    </div>
+    <>
+      <div ref={warp} className="cam-warp" aria-hidden><canvas ref={still} /></div>
+      <div className="cam-burst" aria-hidden><i className="cam-wave" /></div>
+    </>
   );
 }
