@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/literata';
-import '@fontsource-variable/caveat'; // the pen hand: the logo, the notes and the tooltips
+import '@fontsource-variable/caveat'; // the pen hand: the notes and the tooltips
 import './globals.css';
 import Nav from '@/components/Nav';
 import Toaster from '@/components/Toaster';

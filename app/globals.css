@@ -334,13 +334,14 @@ a.sr:focus {
   margin-left: -4px;
 }
 
+/* the name: set in the display serif, as the headings are, a little under three quarters of the mark's height */
 .brand-word {
   display: inline-block;
-  padding-right: .08em;
-  font-family: var(--font-hand);
-  font-weight: 700;
+  font-family: var(--font-display);
+  font-size: .7em;
+  font-weight: 600;
   line-height: 1;
-  letter-spacing: -.01em;
+  letter-spacing: -.02em;
   color: var(--ink);
 }
 

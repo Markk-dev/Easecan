@@ -16,7 +16,7 @@
       and, when those agree, by the handwriting on its name line, so two students with the same score, or two perfect
       papers, are both taken.
    Closing the scanner cancels a reading under way: nothing is saved after it is gone. */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Ico from '@/components/icons';
 import { GradeExam, layoutOf, Paper, paperVerdict, rosterNames, scorePaper } from '@/lib/omr/store';
 import { comparePapers, MAX_FRAMES, settle, type ScanResult } from '@/lib/omr/scan';
@@ -589,7 +589,7 @@ export default function Scanner({ e, reader, linked, save, finish, undo, review,
         </div>
         <i ref={flash} className="cam-flash" aria-hidden />
         <canvas ref={thumb} className="cam-thumb" aria-hidden />
-        {phase === 'got' && got && <Burst key={got.paper.id} video={video} stage={stage} />}
+        {phase === 'got' && got && <Burst key={got.paper.id} />}
       </div>
 
       <div ref={island} className="isl" data-phase={phase} data-naming={naming || undefined} data-steady={steady || undefined} aria-live="polite">
@@ -644,54 +644,9 @@ export default function Scanner({ e, reader, linked, save, finish, undo, review,
   );
 }
 
-/** CSS cubic-bezier(x1, y1, x2, y2) as a function of time, for keyframes that must follow a CSS ease exactly */
-function bezier(x1: number, y1: number, x2: number, y2: number) {
-  const f = (a: number, b: number, t: number) => 3 * a * t * (1 - t) ** 2 + 3 * b * t * t * (1 - t) + t ** 3;
-  return (x: number) => { let lo = 0, hi = 1; for (let i = 0; i < 26; i++) { const m = (lo + hi) / 2; if (f(x1, x2, m) < x) lo = m; else hi = m; } return f(y1, y2, (lo + hi) / 2); };
-}
-/** the wave's growth (grade.css, camWaveGrow): its length, its ease, its sizes; the bend under it keeps step */
-const WAVE_MS = 2400, WAVE_EASE = bezier(0.16, 1, 0.3, 1), WAVE_FROM = 0.28, WAVE_TO = 3;
-/** how far the bend moves the picture at the wave, how far down the picture it can reach, and the disc's radius at
-    scale 1 (grade.css, .cam-warp: 146px across, the wave's brightest band) */
-const WARP_PX = 4, WARP_H = 330, WARP_STEPS = 28, WARP_R = 73;
-/** shares of the wave: the bend lets go from the first and is gone by the second; the disc fades from the third to the
-    last, so by the time it shows through it matches the picture and nothing shows twice */
-const WARP_LET = 0.28, WARP_GONE = 0.46, WARP_FADE = 0.42, WARP_END = 0.6;
-
 /** a paper lands in the notch like a drop in water: one clay wave runs out from under it, quick at first and slow to
-    fade, and under it the picture bends, as water bends what lies under it (grade.css, .cam-warp). Transform and
-    opacity only, so the compositor plays them however busy the page is; inside the picture, so nothing spills past its
-    edge. The bend costs one still of the picture's top, drawn once at its size on screen. */
-function Burst({ video, stage }: { video: RefObject<HTMLVideoElement | null>; stage: RefObject<HTMLDivElement | null> }) {
-  const warp = useRef<HTMLDivElement>(null); const still = useRef<HTMLCanvasElement>(null);
-  useLayoutEffect(() => {
-    const w = warp.current, c = still.current, v = video.current, st = stage.current;
-    if (!w || !c || !v || !st || !v.videoWidth || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    // the top of the picture as it shows (object-fit: cover): the bend never reaches lower
-    const W = st.clientWidth, SH = st.clientHeight, H = Math.min(SH, WARP_H);
-    const sc = Math.max(W / v.videoWidth, SH / v.videoHeight), sx = (v.videoWidth - W / sc) / 2, sy = (v.videoHeight - SH / sc) / 2;
-    c.width = Math.round(W); c.height = Math.round(H);
-    try { c.getContext('2d')?.drawImage(v, sx, sy, W / sc, H / sc, 0, 0, c.width, c.height); } catch { return; }
-    // laid where the picture is (the disc's middle is the burst's, 36px down the picture's middle)
-    Object.assign(c.style, { left: `${WARP_R - W / 2}px`, top: `${WARP_R - 36}px`, width: `${W}px`, height: `${H}px`, transformOrigin: `${W / 2}px 36px` });
-    // the disc grows as the wave does while the still inside it shrinks back almost as much: what is left magnifies
-    // the still about the notch just enough to move it WARP_PX outward at the disc's edge, however far out that is.
-    // Then the bend lets go and the picture settles back, and only then does the disc fade. Sampled closely
-    // where the wave is quickest, so between two samples the two scales still multiply to that.
-    const grow: Keyframe[] = [], keep: Keyframe[] = [];
-    for (let i = 0; i <= WARP_STEPS; i++) {
-      const t = (i / WARP_STEPS) ** 1.8, k = WAVE_FROM + (WAVE_TO - WAVE_FROM) * WAVE_EASE(t);
-      const u = Math.min(1, Math.max(0, (t - WARP_LET) / (WARP_GONE - WARP_LET))), m = 1 + Math.min(0.1, (WARP_PX * (1 - u * u * (3 - 2 * u))) / (WARP_R * k));
-      grow.push({ transform: `scale(${k.toFixed(4)})`, offset: t }); keep.push({ transform: `scale(${(m / k).toFixed(4)})`, offset: t });
-    }
-    const o: KeyframeAnimationOptions = { duration: WAVE_MS, delay: 80, fill: 'both' };
-    const all = [w.animate(grow, o), c.animate(keep, o), w.animate([{ opacity: 0 }, { opacity: 1, offset: 0.04 }, { opacity: 1, offset: WARP_FADE }, { opacity: 0, offset: WARP_END }, { opacity: 0 }], o)];
-    return () => all.forEach(a => a.cancel());
-  }, [video, stage]);
-  return (
-    <>
-      <div ref={warp} className="cam-warp" aria-hidden><canvas ref={still} /></div>
-      <div className="cam-burst" aria-hidden><i className="cam-wave" /></div>
-    </>
-  );
+    fade (grade.css, .cam-wave). Transform and opacity only, as CSS keyframes, so the compositor plays it however busy
+    the page is; inside the picture, so nothing spills past its edge. Keyed by the paper, so each landing plays it anew. */
+function Burst() {
+  return <div className="cam-burst" aria-hidden><i className="cam-wave" /></div>;
 }

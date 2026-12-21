@@ -312,7 +312,6 @@ function Tablet() {
                 </div>
               </div>
             </div>
-            <div className="cam-stage" />
           </div>
         </div>
       </div>

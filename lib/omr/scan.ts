@@ -373,6 +373,15 @@ function seenEdge(g: Gray, q: Pt[], ppm: number): Pt[] {
   });
   return q.map((p, i) => { const x = intersect(sides[(i + 3) % 4], sides[i]); return x && Math.hypot(x[0] - p[0], x[1] - p[1]) < R * 1.8 ? x : p; });
 }
+/** the exam's sheet on each other paper, made once for the exam (the tracker tries them when a sheet leaves marks over) */
+const onPapers = new WeakMap<SheetLayout, SheetLayout[]>();
+function otherPapers(L: SheetLayout): SheetLayout[] {
+  let ls = onPapers.get(L);
+  if (!ls) { ls = L.spec ? (Object.keys(PAPERS) as PaperId[]).filter(p => p !== L.spec!.paper).map(paper => sheetLayout({ ...L.spec!, paper })) : []; onPapers.set(L, ls); }
+  return ls;
+}
+/** the last time the other papers were tried and none placed more marks: not tried again for the same marks for a second */
+let futile: { sig: string; at: number } | null = null;
 /** One look at a small camera frame. One quick pass for markers (the next frame tries the low-contrast pass when this
     one finds no sheet), then only the markers that sit where one sheet's markers sit: a homography fitted to pairs of
     them has to agree with every marker it keeps, so a filled bubble that happens to decode as a marker, or the next
@@ -390,6 +399,22 @@ export function trackSheet(g: Gray, L: SheetLayout, pass = 0): Track {
   if (!fm || fm.used.length < 4) {
     const r = resolveLayout(L, found);
     if (r && (!fm || r.fm.used.length > fm.used.length)) { use = r.layout; fm = r.fm; }
+  } else {
+    // marks in view that this paper cannot place: the sheet may be printed on other paper. Every full-width paper puts
+    // its top two bands alike, so the exam printed on a whole page passes for its half-page sheet by those five marks,
+    // the bottom band left over and the sheet never taken whole. So the exam's sheet on each other paper is tried, and
+    // kept (and remembered, below) when it places more of them.
+    const ids = [...new Set(filterMarkerCandidates(found).filter(m => m.dist === 0).map(m => m.id))].sort((a, b) => a - b);
+    const sig = `${key}|${use.spec?.paper}|${use.spec?.idDigits}|${ids.join('')}`;
+    if (fm.used.length < ids.length && !(futile && futile.sig === sig && t0 - futile.at < 1000)) {
+      let better = false;
+      for (const other of [L, ...otherPapers(L)]) {
+        if (other === use || (other.spec?.paper === use.spec?.paper && other.spec?.idDigits === use.spec?.idDigits)) continue;
+        const f = fitMarkers(other, found, centre);
+        if (f && f.used.length > fm.used.length) { use = other; fm = f; better = true; }
+      }
+      futile = better ? null : { sig, at: t0 };
+    }
   }
   if (!fm) return none();
   if (fm.used.length >= 5) tracked = { key, L: use };

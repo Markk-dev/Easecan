@@ -522,31 +522,22 @@ button.isl-txt:focus-visible { outline: 2px solid var(--brand); outline-offset: 
 .isl-warn { display: flex; align-items: center; gap: 7px; margin: 0; padding: 1px 14px 11px; color: rgba(255, 255, 255, .8); font-size: 12.5px; }
 .isl-warn svg { flex: none; color: #f0a888; } .isl-warn span { flex: 1; }
 .isl-link { padding: 0; border: 0; background: none; color: #fff; font: 600 13px/1.3 var(--font-sans); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-/* the splash: a paper landing in the notch. One clay wave runs out from under it, quick at first and slow to fade, the
-   picture bending under it (.cam-warp, below); inside the picture, under the notch and the frame's line, no white in it.
-   Transform and opacity only, as CSS keyframes, so the compositor plays them even while the page is busy. Growth and
-   fading are two animations, each with its own curve: the wave is out in half a second, then lingers as it fades. */
+/* the splash: a paper landing in the notch. One clay wave runs out from under it, quick at first and slow to fade;
+   inside the picture, under the notch and the frame's line, no white in it. Transform and opacity only, as CSS
+   keyframes, so the compositor plays them even while the page is busy. Growth and fading are two animations, each with
+   its own curve: the wave is out in half a second, then lingers as it fades. */
 .cam-burst { position: absolute; z-index: 4; left: 50%; top: 36px; width: 0; height: 0; pointer-events: none; }
 .cam-wave { position: absolute; left: -90px; top: -90px; width: 180px; height: 180px; border-radius: 50%; opacity: 0;
   background: radial-gradient(closest-side, transparent 56%, color-mix(in srgb, var(--brand) 64%, transparent) 81%, transparent 100%);
   animation: camWaveGrow 2.4s .08s cubic-bezier(.16, 1, .3, 1) both, camWaveFade 2.4s .08s linear both; }
 @keyframes camWaveGrow { from { transform: scale(.28); } to { transform: scale(3); } }
 @keyframes camWaveFade { 0% { opacity: 0; } 6% { opacity: .95; } 30% { opacity: .66; } 65% { opacity: .26; } 100% { opacity: 0; } }
-/* under the wave the picture bends, the way a drop bends what lies under water: a disc of a still of the picture (drawn
-   once as the paper lands, components/grade/Scanner.tsx), its edge under the wave's brightest band, magnified about the
-   notch just enough that the picture at that edge moves a few pixels out. So a small step in the picture runs out with
-   the wave, and behind it the picture swells a little and settles. The disc grows by scale while the still inside it
-   shrinks back almost as much: two transforms and an opacity, played by the compositor. Its round edge is a plain
-   rounded clip, not a mask (a mask on a growing layer cost the GPU as much again as the whole landing). Under the
-   dimming, like the picture. */
-.cam-warp { position: absolute; left: calc(50% - 73px); top: -37px; width: 146px; height: 146px; border-radius: 50%; overflow: hidden; opacity: 0; pointer-events: none; }
-.cam-warp canvas { position: absolute; display: block; }
 /* the landing page's film keeps its own floating island and its one clay wave (components/landing/film.tsx, animated there) */
 .isl-burst { position: absolute; z-index: 4; left: 50%; top: calc(var(--ft, 12px) + 37px); width: 0; height: 0; pointer-events: none; }
 .isl-wave { position: absolute; left: -180px; top: -180px; width: 360px; height: 360px; border-radius: 50%; opacity: 0; background: radial-gradient(closest-side, transparent 60%, color-mix(in srgb, var(--brand) 55%, transparent) 84%, transparent 100%); }
 /* a toast never covers the camera; the island says it instead */
 body[data-cam] .toasts { display: none; }
-@media (prefers-reduced-motion: reduce) { .isl, .isl-got, .isl-name, .cam-guides i, .isl-pill i { animation: none !important; transition: none !important; } .isl-more { transition: none; } .isl-burst, .cam-burst, .cam-warp { display: none; } }
+@media (prefers-reduced-motion: reduce) { .isl, .isl-got, .isl-name, .cam-guides i, .isl-pill i { animation: none !important; transition: none !important; } .isl-more { transition: none; } .isl-burst, .cam-burst { display: none; } }
 .score-ring { --p: 0; --c: var(--ink); flex: none; width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 16px; font-variant-numeric: tabular-nums; color: var(--ink);
   background: radial-gradient(closest-side, #fffdf8 79%, transparent 81% 100%), conic-gradient(var(--c) calc(var(--p) * 1%), rgba(31, 30, 29, .1) 0); }
 .score-ring[data-pass=false] { --c: var(--brand); }
