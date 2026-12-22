@@ -4,15 +4,6 @@
 .g-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 28px; }
 .g-top h1 { font-size: 38px; letter-spacing: -.03em; }
 .g-top-acts { display: flex; gap: 10px; }
-/* phones only: the way into linking with a laptop */
-.g-linkphone { display: none; }
-@media (max-width: 720px) {
-  .g-linkphone { display: flex; align-items: center; gap: 12px; margin: -6px 0 20px; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 14px; background: #fffdf8; color: var(--ink-soft); font-size: 14px; text-decoration: none; }
-  .g-linkphone b { color: var(--ink); font-weight: 600; }
-  .g-linkphone span { flex: 1; min-width: 0; }
-  .g-linkphone > svg:last-child { color: var(--ink-faint); }
-  .g-linkphone:active { background: var(--oat); }
-}
 .g-empty { display: grid; justify-items: center; gap: 10px; padding: 56px 20px; text-align: center; color: var(--ink-muted); font-size: 15px; }
 .g-empty svg { color: var(--ink-faint); }
 .g-due { padding: 0; border: 0; background: none; font: inherit; font-weight: 500; color: var(--brand-press); }
@@ -51,6 +42,20 @@ textarea.input { padding: 10px 12px; border-radius: 12px; background: #fffdf8; f
 .g-leave { margin: 0; font-size: 15px; line-height: 1.55; color: var(--ink-soft); text-wrap: pretty; }
 body[data-cam] :is(.g-dlg-back, .g-dlg, [data-slot=drawer-overlay], [data-slot=drawer-viewport]) { z-index: 130; }
 [data-slot="drawer-popup"][data-swipe-direction="down"] .g-sheet-head { padding-top: 6px; }
+/* on a phone the drawer stands on the keyboard while there is one, with its own paper behind it */
+[data-slot="drawer-viewport"] { translate: 0 calc(-1 * var(--drawer-keyboard-inset, 0px)); transition: translate .36s cubic-bezier(.32, .72, 0, 1); }
+[data-slot="drawer-popup"][data-swipe-direction="down"]::after { height: calc(var(--bleed) + var(--drawer-keyboard-inset, 0px)); }
+/* one step of a panel giving way to the next (Swap in Panel.tsx): the old goes out to the left, the new comes in after it */
+.g-swap { position: relative; display: block; }
+.g-swap-in, .g-swap-out { display: block; }
+.g-swap-out { position: absolute; inset: 0 0 auto; pointer-events: none; animation: gSwapOut .16s var(--ease-io) both; }
+.g-swap[data-moving] > .g-swap-in { animation: gSwapIn .26s .05s cubic-bezier(.22, 1, .36, 1) backwards; }
+[data-glide] .g-sheet-body, .g-sheet-body:has(> .g-swap[data-moving]) { overflow: hidden; }
+/* a drawer getting shorter: the step going out is not cut off at the new, higher foot; the paper lies under it */
+[data-slot=drawer-popup][data-glide] :is([data-slot=drawer-content], .g-sheet, .g-sheet-body) { overflow: visible; }
+[data-slot=drawer-popup][data-glide]::after { z-index: -1; }
+@keyframes gSwapOut { to { opacity: 0; translate: -14px 0; } }
+@keyframes gSwapIn { from { opacity: 0; translate: 18px 0; } }
 [data-slot="drawer-swipe-handle"]::after { background: var(--line-strong); }
 
 /* the exams library: folders down the side, exams as cards */
@@ -172,7 +177,10 @@ body[data-cam] :is(.g-dlg-back, .g-dlg, [data-slot=drawer-overlay], [data-slot=d
 
 /* key */
 .k-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.k-head { position: relative; flex: 1; min-width: 0; }
 .k-status { font-size: 15px; color: var(--ink-muted); }
+/* the title and the count in one line, for when the bar is held at the top (below) */
+.k-mini { display: none; }
 .k-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .k-list { --opt: 32px; --gap: 6px; --opts: calc(var(--n) * var(--opt) + (var(--n) - 1) * var(--gap)); border-top: 1px solid var(--line); }
 .k-part { margin: 26px 0 6px; padding: 0 12px; font-size: 18px; }
@@ -215,8 +223,9 @@ body[data-cam] :is(.g-dlg-back, .g-dlg, [data-slot=drawer-overlay], [data-slot=d
 .s-zoom-v { min-width: 50px; height: 34px; padding: 0 4px; border: 0; border-radius: 9px; background: none; color: var(--ink-soft); font: 500 13.5px/1 var(--font-sans); font-variant-numeric: tabular-nums; cursor: pointer; }
 .s-zoom-v:hover:not(:disabled) { background: rgba(31, 30, 29, .06); color: var(--ink); }
 .s-zoom-v:disabled { cursor: default; }
-.s-stage { position: relative; overflow: auto; overscroll-behavior: contain; border-radius: 14px; scrollbar-width: thin; cursor: zoom-in; }
-.s-stage[data-zoomed] { cursor: grab; background: rgba(31, 30, 29, .035); }
+/* fitted, there is nothing to scroll, so there is never a scrollbar to take room from the paper */
+.s-stage { position: relative; overflow: hidden; border-radius: 14px; scrollbar-width: thin; cursor: zoom-in; }
+.s-stage[data-zoomed] { overflow: auto; overscroll-behavior: contain; cursor: grab; background: rgba(31, 30, 29, .035); }
 .s-stage[data-zoomed]:active { cursor: grabbing; }
 .s-canvas { display: grid; place-items: center; box-sizing: border-box; min-width: 100%; min-height: 100%; width: max-content; padding: 12px; }
 .s-fitbox > * { width: 100%; user-select: none; -webkit-user-drag: none; }
@@ -293,6 +302,26 @@ body[data-cam] :is(.g-dlg-back, .g-dlg, [data-slot=drawer-overlay], [data-slot=d
   transition: background-color .15s, color .15s; -webkit-tap-highlight-color: transparent; }
 .lnk-del:hover { background: var(--oat); color: var(--ink); }
 .lnk-code { gap: 12px; }
+/* the bar's Scan button opens these: the two ways to link with a laptop */
+.sm-ways { display: grid; gap: 10px; }
+.sm-way { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; width: 100%; padding: 14px; border: 1px solid var(--line-strong); border-radius: 16px; background: #fffdf8; color: var(--ink-muted); font: 400 14px/1.4 var(--font-sans); text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background-color .18s, border-color .18s; }
+.sm-way b { display: block; color: var(--ink); font-size: 16px; font-weight: 600; }
+.sm-way > svg:last-child { color: var(--ink-faint); }
+.sm-way:hover { border-color: var(--brand); }
+.sm-way:active { background: var(--brand-50); }
+.sm-way .sm-ico { margin: 4px 4px 4px 2px; color: var(--ink); transition: color .18s; }
+.sm-way:is(:hover, :active) .sm-ico { color: var(--brand); }
+.sm-note { margin: 6px 2px 0; color: var(--ink-muted); font-size: 13.5px; line-height: 1.45; }
+.sm-code, .sm-qr { display: grid; justify-items: center; gap: 14px; }
+.sm-cam { position: relative; width: 100%; max-width: 360px; aspect-ratio: 1; border-radius: 22px; overflow: hidden; background: #1f1e1d; color: #fffdf8; }
+.sm-cam video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .3s; }
+.sm-cam:not([data-state=start]) video { opacity: 1; }
+.sm-cam[data-state=off] { display: grid; place-items: center; }
+.sm-cam p { display: grid; justify-items: center; gap: 12px; max-width: 28ch; margin: 0; font-size: 15px; line-height: 1.45; text-align: center; }
+.sm-frame { position: absolute; inset: 15%; border-radius: 20px; transition: transform .26s var(--ease-out);
+  box-shadow: 0 0 0 3px #fffdf8, 0 0 0 200px rgba(31, 30, 29, .28); }
+.sm-cam[data-state=got] .sm-frame { box-shadow: 0 0 0 4px var(--brand), 0 0 0 200px rgba(31, 30, 29, .28); transform: scale(.94); }
+.sm-say { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); max-width: calc(100% - 28px); padding: 7px 13px; border-radius: 99px; background: rgba(31, 30, 29, .74); font-size: 13.5px; line-height: 1.3; white-space: nowrap; }
 /* swipe-to-reveal delete row on medium and small screens (<= 900px) */
 .sw-row { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); }
 .sw-fg { position: relative; z-index: 1; background: var(--surface-page); transition: transform .28s var(--ease-out); touch-action: pan-y; }
@@ -479,11 +508,12 @@ body[data-cam] :is(.g-dlg-back, .g-dlg, [data-slot=drawer-overlay], [data-slot=d
 .bud, .bud-me, .bud-pose, .bud-breath, .bud-eyes, .bud-spark, .bud-spin, .bud-spin i, .bud-ring, .bud-ring-pose { position: absolute; inset: 0; }
 .bud-pose { transform-origin: 50% 70%; }
 .bud-breath { transform-origin: 50% 94%; }
-.bud-body { position: absolute; left: 50%; top: 50%; width: 27.5px; height: 34px; margin: -17px 0 0 -13.75px; }
+.bud-body { position: absolute; left: 4px; top: 1px; width: 28px; height: 34px; }
 .bud-body svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .bud-body path { fill: var(--brand); } .bud-body path + path { fill: #fffdf8; }
-.bud-eye { position: absolute; display: block; }
-.bud-eye b { position: absolute; inset: 0; border-radius: 99px; background: var(--brand); }
+.bud-eye, .bud-eye b { position: absolute; display: block; width: 8px; height: 14px; }
+.bud-eye b { inset: 0; }
+.bud-eye line { fill: none; stroke: var(--brand); stroke-linecap: round; }
 /* the spark: eight rays from its middle, four long and four short, each growing from the centre */
 .bud-spin b { position: absolute; left: 50%; top: 50%; width: 15px; height: 3.4px; margin-top: -1.7px; border-radius: 2px; background: var(--brand); transform-origin: 0 50%; }
 .bud-spin i:nth-child(2n) b { width: 10.5px; height: 2.6px; margin-top: -1.3px; background: #e8957a; }
@@ -723,6 +753,21 @@ body[data-cam] .toasts { display: none; }
   .s-grid { grid-template-columns: 300px minmax(0, 1fr); gap: 20px; }
 }
 
+/* Phones and tablets: the answer key's bar stays under the top bar while the questions scroll beneath it. Only what it
+   shows changes, by fades and slides: its size stays, so nothing under it moves. */
+@media (max-width: 1024px) {
+  .k-bar { position: sticky; z-index: 20; top: calc(var(--nav-h) + 1px); margin: -10px -24px 2px; padding: 10px 24px; background: var(--surface-page); box-shadow: 0 1px 0 transparent; transition: box-shadow .2s; }
+  .k-bar[data-stuck] { box-shadow: 0 1px 0 var(--line-strong), 0 10px 16px -14px rgba(31, 30, 29, .4); }
+  .k-mini { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 0; font-size: 15px; color: var(--ink-muted); white-space: nowrap; pointer-events: none; }
+  .k-mini b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 450 18px/1.25 var(--font-display); letter-spacing: -.02em; color: var(--ink); }
+  .k-status { transition: opacity .16s, transform .32s var(--ease-out); }
+  .k-mini b, .k-mini span { opacity: 0; transition: opacity .2s, transform .32s var(--ease-out); }
+  .k-mini b { transform: translateY(10px); } .k-mini span { transform: translateX(-10px); }
+  .k-bar[data-stuck] .k-status { opacity: 0; transform: translateX(10px); }
+  .k-bar[data-stuck] :is(.k-mini b, .k-mini span) { opacity: 1; transform: none; }
+  .k-row { scroll-margin: 150px 0 110px; }
+}
+
 /* Phones. Tap targets grow to 44 px; inputs use 16 px text so the browser does not zoom in on focus; lists turn into
    rows that stack their details. The app's pages and the exam's sections sit in the dock (see app/globals.css). */
 @media (max-width: 720px) {
@@ -732,7 +777,7 @@ body[data-cam] .toasts { display: none; }
   .g-top-acts { width: 100%; }
   .g-top-acts .btn { flex: 1; }
   .g-title { font-size: 25px; }
-  .g-back { display: none; }
+  .g-back { margin-bottom: 8px; }
   .g-exam-head { margin-bottom: 22px; }
   .input, select.input, textarea.input { font-size: 16px; }
   .input:not(textarea) { height: 44px; }
@@ -748,7 +793,8 @@ body[data-cam] .toasts { display: none; }
   .g-lib-count { display: none; }
   .g-drop { padding: 40px 20px; }
 
-  .k-bar { flex-direction: column; align-items: stretch; }
+  .k-bar { flex-direction: column; align-items: stretch; gap: 10px; margin-inline: calc(-1 * max(16px, env(safe-area-inset-left))) calc(-1 * max(16px, env(safe-area-inset-right))); padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right)); }
+  .k-head { flex: none; }
   .k-tools .seg { margin-right: auto; }
   .k-list { --opt: 40px; --gap: 8px; }
   .k-row { grid-template-columns: 28px minmax(0, 1fr); gap: 8px 12px; padding: 12px 4px; }

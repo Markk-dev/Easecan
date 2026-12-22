@@ -1,4 +1,9 @@
 :root {
+  /* the header: the same height and side margins on the site's pages and in the app, so the logo stays put between them.
+     On a wide screen it is 1200px in the middle; by the window (vw), since a scrollbar is there on some pages only */
+  --nav-h: 60px;
+  --nav-m: 24px;
+  --nav-x: max(var(--nav-m), calc(50vw - 576px));
   --font-sans: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, 'Segoe UI', Roboto, Arial, sans-serif;
   --font-display: 'Literata Variable', 'Literata', Georgia, 'Times New Roman', serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -306,8 +311,8 @@ a.sr:focus {
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 20px;
-  height: 60px;
-  padding: 0 24px;
+  height: var(--nav-h);
+  padding: 0 var(--nav-x);
 }
 
 .nav .brand {
@@ -327,18 +332,11 @@ a.sr:focus {
   color: var(--ink);
 }
 
-.brand-back {
-  display: none;
-  flex: none;
-  color: var(--ink-muted);
-  margin-left: -4px;
-}
-
-/* the name: set in the display serif, as the headings are, a little under three quarters of the mark's height */
+/* the name: set in the display serif, as the headings are, in the mark's own size (.brand-mark) */
 .brand-word {
   display: inline-block;
   font-family: var(--font-display);
-  font-size: .7em;
+  font-size: .775em;
   font-weight: 600;
   line-height: 1;
   letter-spacing: -.02em;
@@ -360,8 +358,9 @@ a.sr:focus {
   stroke: var(--brand);
   stroke-width: 2.4;
   stroke-linecap: round;
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
+  /* a little further back than its own length: right at the end, its round tip still showed as a dot */
+  stroke-dasharray: 1 2;
+  stroke-dashoffset: 1.05;
   transition: stroke-dashoffset .28s var(--ease-in);
 }
 
@@ -381,12 +380,21 @@ a.sr:focus {
   line-height: 1;
 }
 
+/* beside the name it is as tall as the name's type: its foot stands on the line, and just its tip is over the capital */
 .brand-mark {
   flex: none;
   display: block;
-  width: .81em;
-  height: 1em;
+  width: .63em;
+  height: .775em;
   overflow: visible;
+}
+
+/* the app's own logo, alive (components/LiveMark.tsx): the pose, the breath, the drawing. It tips and hops from its foot */
+.lm-pose,
+.lm-breath {
+  flex: none;
+  display: block;
+  transform-origin: 48% 97%;
 }
 
 /* on the clay footer the mark is drawn in cream, the clay showing through its face */
@@ -399,6 +407,12 @@ a.sr:focus {
 @media (max-width: 767px) {
   .logo[data-fold] .brand-word {
     display: none;
+  }
+
+  /* on its own, it is larger */
+  .logo[data-fold] .brand-mark {
+    width: .81em;
+    height: 1em;
   }
 }
 
@@ -482,8 +496,97 @@ a.sr:focus {
   display: none;
 }
 
+/* the dock: a paper bar floating above the bottom edge, on phones and tablets. In an open exam the section you are in is
+   filled with clay. In the app's own bar (MainDock.tsx) clay is for Scan, in the middle, and the page you are on is only
+   shaded, so the one thing to press stands out. */
 .dock {
+  position: fixed;
+  z-index: 45;
+  left: 12px;
+  right: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom));
   display: none;
+  gap: 4px;
+  max-width: 480px;
+  margin-inline: auto;
+  padding: 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 18px;
+  background: #fffdf8;
+  box-shadow: 0 14px 34px -14px rgba(31, 30, 29, .4);
+}
+
+.exam-dock {
+  max-width: none;
+}
+
+.dock-link {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 54px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 13px;
+  background: none;
+  color: var(--ink-muted);
+  font: 600 12px/1 var(--font-sans);
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color .2s var(--ease-out), color .2s;
+}
+
+.dock-link:active {
+  scale: .95;
+}
+
+.dock-link[aria-current=page],
+.dock-link[aria-selected=true] {
+  background: var(--brand-hover);
+  color: #fff;
+}
+
+.main-dock .dock-link[aria-current=page] {
+  background: var(--oat);
+  color: var(--ink);
+}
+
+.main-dock .dock-scan {
+  flex-grow: 1.3;
+  background: var(--brand-hover);
+  color: #fff;
+}
+
+@media (hover: hover) {
+  .main-dock .dock-scan:hover {
+    background: var(--brand-press);
+  }
+}
+
+/* a tablet: the same bar, in place of the two links at the top; an open exam keeps those, its sections being up there */
+@media (min-width: 721px) and (max-width: 1024px), (min-width: 721px) and (max-width: 1400px) and (pointer: coarse) {
+  .main-dock {
+    display: flex;
+  }
+
+  body:has(.exam-dock) .main-dock,
+  body:has(.main-dock):not(:has(.exam-dock)) .nav-links {
+    display: none;
+  }
+
+  body:has(.main-dock) .toasts {
+    bottom: calc(94px + env(safe-area-inset-bottom));
+  }
+
+  body:has(.main-dock) .g-page {
+    padding-bottom: calc(116px + env(safe-area-inset-bottom));
+  }
 }
 
 @media (max-width: 1000px) {
@@ -990,6 +1093,11 @@ textarea.input {
   overflow: hidden;
 }
 
+/* a warning or an error says all of it: what went wrong is the part worth reading */
+.toast:is(.warn, .error) .t-text {
+  -webkit-line-clamp: 6;
+}
+
 .toast .t-text b {
   font-weight: 600;
   letter-spacing: -.005em;
@@ -1121,14 +1229,17 @@ textarea.input {
 }
 
 @media (max-width: 720px) {
+  :root {
+    --nav-h: 56px;
+    --nav-m: 16px;
+  }
+
   h1 {
     font-size: 26px;
   }
 
   .nav-in {
     display: flex;
-    height: 56px;
-    padding: 0 16px;
   }
 
   .nav-links,
@@ -1136,54 +1247,8 @@ textarea.input {
     display: none;
   }
 
-  .brand-back {
-    display: block;
-  }
-
-  /* the dock: a paper bar floating above the bottom edge; the open page or section is filled with clay */
   .dock {
-    position: fixed;
-    z-index: 45;
-    left: 12px;
-    right: 12px;
-    bottom: calc(12px + env(safe-area-inset-bottom));
     display: flex;
-    gap: 4px;
-    padding: 5px;
-    border: 1px solid var(--line-strong);
-    border-radius: 18px;
-    background: #fffdf8;
-    box-shadow: 0 14px 34px -14px rgba(31, 30, 29, .4);
-  }
-
-  .dock-link {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    height: 54px;
-    padding: 0 4px;
-    border: 0;
-    border-radius: 13px;
-    background: none;
-    color: var(--ink-muted);
-    font: 600 12px/1 var(--font-sans);
-    text-decoration: none;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-    transition: background-color .2s var(--ease-out), color .2s;
-  }
-
-  .dock-link:active {
-    scale: .95;
-  }
-
-  .dock-link[aria-current=page],
-  .dock-link[aria-selected=true] {
-    background: var(--brand-hover);
-    color: #fff;
   }
 
   body:has(.exam-dock) .main-dock {

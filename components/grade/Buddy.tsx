@@ -72,7 +72,7 @@ function director(p: Parts, reduce: boolean) {
   // ---- the mark's ways ----
   const breathe = (deep = false) => play(p.breath, [{ transform: deep ? 'scale(1.025, 1.065)' : 'scale(.985, 1.035)' }], { duration: deep ? 2600 : 1700, easing: SOFT, direction: 'alternate', iterations: Infinity });
   const blink = () => {
-    p.lid.forEach(l => play(l, [{ transform: 'none' }, { transform: 'scaleY(.1)', offset: .45 }, { transform: 'none' }], { duration: 190, easing: SOFT }));
+    p.lid.forEach(l => play(l, [{ transform: 'none' }, { transform: 'scaleY(.22)', offset: .45 }, { transform: 'none' }], { duration: 190, easing: SOFT }));
   };
   const blinking = (from: number, to: number) => {
     const g = gen;
@@ -101,9 +101,9 @@ function director(p: Parts, reduce: boolean) {
   const sleep = () => {
     asleep = true; quiet(); gen++;
     // the lids droop, wait, and close; the head drops and tips; the breath slows and deepens
-    // (shut, an eye is a short line across, wider than the eye is: squashed only, it would be a dot)
-    p.eye.forEach(e => play(e, [{ transform: 'scale(1.06, .55)', offset: .35 }, { transform: 'scale(1.06, .55)', offset: .62 }, { transform: 'scale(1.45, .13)' }], { duration: 1500, easing: SOFT }));
-    play(p.eyes, [{ transform: 'translateY(1.1px)' }], { duration: 1500, easing: SOFT });
+    // (an eye is an upright line in every mood, the logo's own: shut, it is a short one)
+    p.eye.forEach(e => play(e, [{ transform: 'scaleY(.55)', offset: .35 }, { transform: 'scaleY(.55)', offset: .62 }, { transform: 'scaleY(.32)' }], { duration: 1500, easing: SOFT }));
+    play(p.eyes, [{ transform: 'translateY(2.4px)' }], { duration: 1500, easing: SOFT });
     play(p.pose, [{ transform: 'translateY(1.6px) rotate(-7deg)' }], { duration: 1700, easing: SOFT });
     breathe(true);
     later(1750, () => play(p.pose, [{ transform: 'translateY(1.2px) rotate(-4deg)' }], { duration: 3300, easing: SOFT, direction: 'alternate', iterations: Infinity }));
@@ -111,7 +111,7 @@ function director(p: Parts, reduce: boolean) {
   /** woken by a sheet: eyes wide, a jump and a shake */
   const startle = () => {
     asleep = false;
-    p.eye.forEach(e => play(e, [{ transform: 'scale(1.2, 1.38)', offset: .3 }, { transform: 'none' }], { duration: 470, easing: OUT }));
+    p.eye.forEach(e => play(e, [{ transform: 'scaleY(1.38)', offset: .3 }, { transform: 'none' }], { duration: 470, easing: OUT }));
     p.lid.forEach(l => put(l, 'none'));
     play(p.eyes, [{ transform: 'translateY(-.6px)', offset: .3 }, { transform: 'none' }], { duration: 470, easing: OUT });
     play(p.pose, [{ transform: 'translateY(-3.6px) rotate(5deg)', offset: .22 }, { transform: 'translateY(-1px) rotate(-6deg)', offset: .45 },
@@ -174,7 +174,7 @@ function director(p: Parts, reduce: boolean) {
       // a long look out at you, one eye narrowed, the head tipping slowly one way and the other
       play(p.eyes, [{ transform: 'translateY(-.5px)' }], { duration: 400, easing: OUT });
       play(p.eye[0], [{ transform: 'scaleY(.5)' }], { duration: 400, easing: OUT });
-      play(p.eye[1], [{ transform: 'scale(1.1)' }], { duration: 400, easing: OUT });
+      play(p.eye[1], [{ transform: 'scaleY(1.25)' }], { duration: 400, easing: OUT });
       play(p.pose, [{ transform: 'scale(1.05) rotate(-9deg)' }], { duration: 480, easing: OUT }).finished.then(() => {
         if (mood === 'unsure') play(p.pose, [{ transform: 'scale(1.05) rotate(-9deg)' }, { transform: 'scale(1.05) rotate(6deg)' }], { duration: 1500, easing: SOFT, direction: 'alternate', iterations: Infinity });
       }, () => {});
@@ -231,6 +231,15 @@ function director(p: Parts, reduce: boolean) {
   };
 }
 
+/** the mark's two lines, in the notch's 28 x 34 px body: each a line drawn exactly where it belongs inside a box on whole
+    pixels. As boxes of their own, under 2px wide, they were rounded to the screen's pixels, one thinner than the other. */
+const K = 34 / MARK_BOX.h;
+const EYES = MARK_EYES.map(([x, y, w, h]) => {
+  const cx = (28 - MARK_BOX.w * K) / 2 + (x + w / 2 - MARK_BOX.x) * K, cy = (y + h / 2 - MARK_BOX.y) * K;
+  const left = Math.round(cx) - 4, top = Math.round(cy) - 7;
+  return { left, top, x: cx - left, y: cy - top, half: ((h - w) / 2) * K, w: w * K, mid: `${cx - left}px ${cy - top}px` };
+});
+
 /** Easecan's mark in the notch, alive. ring: the score's ring, shown while the mood is score or doubt. */
 export default function Buddy({ mood, big, ring }: { mood: Mood; big: boolean; ring: ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
@@ -249,7 +258,6 @@ export default function Buddy({ mood, big, ring }: { mood: Mood; big: boolean; r
   }, []);
   useLayoutEffect(() => { run.current?.set(mood, big); }, [mood, big]);
 
-  const pct = (v: number, of: number) => `${(v / of) * 100}%`;
   return (
     <div className="isl-bud" aria-hidden>
       <div ref={root} className="bud">
@@ -257,8 +265,10 @@ export default function Buddy({ mood, big, ring }: { mood: Mood; big: boolean; r
           <div className="bud-body">
             <svg viewBox={MARK_VIEW} focusable="false"><path d={MARK_BAND} fillRule="evenodd" /><path d={MARK_FACE} /></svg>
             <div className="bud-eyes">
-              {MARK_EYES.map(([x, y, w, h], i) => (
-                <i key={i} className="bud-eye" style={{ left: pct(x - MARK_BOX.x, MARK_BOX.w), top: pct(y - MARK_BOX.y, MARK_BOX.h), width: pct(w, MARK_BOX.w), height: pct(h, MARK_BOX.h) }}><b /></i>
+              {EYES.map((e, i) => (
+                <i key={i} className="bud-eye" style={{ left: e.left, top: e.top, transformOrigin: e.mid }}>
+                  <b style={{ transformOrigin: e.mid }}><svg viewBox="0 0 8 14" focusable="false"><line x1={e.x} x2={e.x} y1={e.y - e.half} y2={e.y + e.half} strokeWidth={e.w} /></svg></b>
+                </i>
               ))}
             </div>
           </div>

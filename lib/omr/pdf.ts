@@ -167,6 +167,11 @@ function glyphText(n: string): string {
   m = /^u([0-9A-F]{4,6})$/i.exec(n); if (m) return String.fromCodePoint(parseInt(m[1], 16));
   const base = n.split(/[._]/)[0]; return base !== n ? glyphText(base) : '';
 }
+/** How wide a letter is in an ordinary print font (Helvetica's widths, in thousandths of its size), for a font that does
+    not say, or says something the page itself contradicts. */
+const STD = new Map<string, number>(); ([[222, "ijl'|‘’"], [278, ' .,:;!/\\[]ftI·'], [333, '-()r`"“”'], [500, 'cksvxyzJ'], [584, '+=<>~'], [611, 'FTZ'], [667, 'ABEKPSVXY&'], [722, 'CDHNRUw'], [778, 'GOQ'], [833, 'mM'], [889, '%'], [944, 'W'], [1000, '—…']] as [number, string][])
+  .forEach(([w, l]) => { for (const c of l) STD.set(c, w); });
+const stdWidth = (ch: string) => STD.get(ch[0]) ?? 556;
 interface Font { two: boolean; map: Map<number, string> | null; enc: (string | undefined)[] | null; width: (c: number) => number; bold: boolean; scale: number }
 function cmap(data: Uint8Array): Map<number, string> {
   const m = new Map<number, string>(); const l = new Lex(data, 0, false);
@@ -197,7 +202,7 @@ function cmap(data: Uint8Array): Map<number, string> {
 
 /* ---------- reading the file ---------- */
 type Box = { x0: number; y0: number; x1: number; y1: number; c: number[]; stroke: boolean };
-type Glyph = { ch: string; x0: number; x1: number; y: number; s: number; b: boolean; color: boolean };
+type Glyph = { ch: string; x0: number; x1: number; y: number; s: number; b: boolean; color: boolean; f: Font };
 type M6 = [number, number, number, number, number, number];
 const mul = (A: M6, B: M6): M6 => [A[0] * B[0] + A[1] * B[2], A[0] * B[1] + A[1] * B[3], A[2] * B[0] + A[3] * B[2], A[2] * B[1] + A[3] * B[3], A[4] * B[0] + A[5] * B[2] + B[4], A[4] * B[1] + A[5] * B[3] + B[5]];
 const at = (M: M6, x: number, y: number): [number, number] => [x * M[0] + y * M[2] + M[4], x * M[1] + y * M[3] + M[5]];
@@ -296,7 +301,9 @@ export async function pdfParas(b: Uint8Array): Promise<Para[]> {
       width = c => wm.get(c) ?? dw;
     } else {
       const fc = (R(f.get('FirstChar')) as number) || 0; const ws = R(f.get('Widths')); const miss = (R(fd.get('MissingWidth')) as number) || 500;
-      width = c => { const w = Array.isArray(ws) ? R(ws[c - fc]) : null; return typeof w === 'number' ? w : miss; };
+      // the standard fonts (Helvetica, Times, Courier) may leave their widths out: every reader is to know them
+      const own = /courier|mono/i.test(base) ? () => 600 : (c: number) => stdWidth(map?.get(c) ?? enc?.[c] ?? '');
+      width = Array.isArray(ws) ? c => { const w = R(ws[c - fc]); return typeof w === 'number' ? w : miss; } : own;
     }
     const fm = R(f.get('FontMatrix')); const scale = sub === 'Type3' && Array.isArray(fm) ? (R(fm[0]) as number) * 1000 : 1;
     const font = { two, map, enc, width, bold, scale }; fonts.set(key, font); return font;
@@ -321,7 +328,7 @@ export async function pdfParas(b: Uint8Array): Promise<Para[]> {
           const M = mul(tm, gs.ctm); const sz = gs.size * Math.hypot(M[2], M[3]);
           if (ch && Math.abs(M[1]) <= Math.abs(M[0]) * 0.2) { // upright text only
             const [x0, y] = at(M, 0, gs.rise); const [x1] = at(M, w * gs.size * gs.th, gs.rise);
-            glyphs.push({ ch, x0: Math.min(x0, x1), x1: Math.max(x0, x1), y, s: Math.abs(sz) || 1, b: f.bold || gs.mode === 2 || gs.mode === 1, color: !isDark(gs.fill) && !isWhite(gs.fill) });
+            glyphs.push({ ch, x0: Math.min(x0, x1), x1: Math.max(x0, x1), y, s: Math.abs(sz) || 1, b: f.bold || gs.mode === 2 || gs.mode === 1, color: !isDark(gs.fill) && !isWhite(gs.fill), f });
           }
           const tx = (w * gs.size + gs.tc + (!f.two && code === 32 ? gs.tw : 0)) * gs.th;
           tm = mul([1, 0, 0, 1, tx, 0], tm);
@@ -407,7 +414,34 @@ export async function pdfParas(b: Uint8Array): Promise<Para[]> {
 
 /* ---------- glyphs → lines → paragraphs ---------- */
 const NONE = { hl: false, b: false, u: false, color: false, strike: false };
-const START = /^\s*(?:\(?\d{1,3}\s*[.)]|\(?[A-Ha-h][.)]\s|(?:PART|TEST|SECTION)\b|[IVX]{1,4}\s*[.)])/i;
+const START = /^\s*(?:\(?\d{1,3}\s*[.)]|\(?[A-Ha-h]\s?[.)]\s|\(?[A-H][.)](?=[A-Z0-9(](?!\.))|(?:[Pp](?:ART|art)|[Tt](?:EST|est)|[Ss](?:ECTION|ection))\b|[IVXivx]{1,4}\s*[.)])/;
+/** Letters as wide as the page shows them to be. Some programs place the letters of one font where a narrower one's would
+    stand (an exam set in Arial Narrow, saved on a phone that has no Arial Narrow), and some state widths that are plain
+    wrong. Taken at their word, the letters overlap, eat up the gaps between words, and miss the highlighter behind them.
+    So each font's widths are held against the steps from letter to letter: when they agree but for a scale, that scale is
+    used; when they do not agree at all, ordinary widths are tried the same way. A font that is right is left alone. */
+function refit(lines: { gs: Glyph[] }[]) {
+  const steps = new Map<Font, [Glyph, number][]>();
+  for (const L of lines) for (let i = 1; i < L.gs.length; i++) {
+    const a = L.gs[i - 1], b = L.gs[i], d = b.x0 - a.x0;
+    if (a.f !== b.f || d <= 0 || a.x1 <= a.x0 || /\s/.test(a.ch + b.ch)) continue;
+    const l = steps.get(a.f); if (l) l.push([a, d]); else steps.set(a.f, [[a, d]]);
+  }
+  const fit = (l: [Glyph, number][], w: (g: Glyph) => number) => {
+    const r = l.map(([g, d]) => d / w(g)).sort((a, b) => a - b), q = (p: number) => r[Math.floor(p * (r.length - 1))];
+    return { k: q(0.45), spread: (q(0.7) - q(0.15)) / q(0.45) }; // the steps over a gap between words are the top of the list
+  };
+  const std = (g: Glyph) => (stdWidth(g.ch) * g.s) / 1000;
+  const right = new Map<Font, (g: Glyph) => number>();
+  steps.forEach((l, f) => {
+    if (l.length < 20) return;
+    const own = fit(l, g => g.x1 - g.x0);
+    if (own.spread < 0.12) { if (own.k < 0.97) right.set(f, g => (g.x1 - g.x0) * Math.max(0.4, own.k)); return; }
+    const usual = fit(l, std);
+    if (usual.spread < 0.6 * own.spread) right.set(f, g => std(g) * usual.k);
+  });
+  if (right.size) for (const L of lines) for (const g of L.gs) { const w = right.get(g.f); if (w) g.x1 = g.x0 + w(g); }
+}
 function linesOf(glyphs: Glyph[], boxes: Box[], pageW: number): Para[] {
   // lines in the order the page draws them (a two-column page keeps its columns apart), each read left to right
   const lines: { y: number; s: number; gs: Glyph[] }[] = [];
@@ -416,12 +450,14 @@ function linesOf(glyphs: Glyph[], boxes: Box[], pageW: number): Para[] {
     if (L && Math.abs(L.y - g.y) <= 0.3 * Math.max(L.s, g.s)) { L.gs.push(g); if (!/\s/.test(g.ch)) L.s = Math.max(L.s, g.s); }
     else lines.push({ y: g.y, s: g.s, gs: [g] });
   }
+  refit(lines);
   const out: { para: Para; y: number; s: number; x1: number }[] = [];
   const right = Math.max(0, ...lines.filter(l => l.gs.length > 25).map(l => Math.max(...l.gs.map(g => g.x1))));
   for (const L of lines) {
     const gs = L.gs.slice().sort((a, b) => a.x0 - b.x0); const s = L.s;
     const looks = gs.map(g => {
-      const cx = (g.x0 + g.x1) / 2, cy = g.y + 0.3 * g.s;
+      // just inside the letter's left edge: where it starts is always right, how wide it is may not be
+      const cx = g.x0 + Math.min((g.x1 - g.x0) / 2, 0.15 * g.s), cy = g.y + 0.3 * g.s;
       let hl = false, u = false, strike = false;
       for (const bx of boxes) {
         if (cx < bx.x0 - 0.2 || cx > bx.x1 + 0.2) continue;
@@ -440,7 +476,7 @@ function linesOf(glyphs: Glyph[], boxes: Box[], pageW: number): Para[] {
       else segs.push({ text, ...look });
     };
     gs.forEach((g, i) => {
-      if (prev && g.ch === prev.ch && Math.abs(g.x0 - prev.x0) < 0.15 * g.s) return; // drawn twice (a fake bold, or a shadow)
+      if (prev && g.ch === prev.ch && Math.abs(g.x0 - prev.x0) < Math.min(0.15 * g.s, 0.5 * (prev.x1 - prev.x0))) return; // drawn twice (a fake bold, or a shadow)
       if (prev && !/\s$/.test(prev.ch) && !/^\s/.test(g.ch)) {
         const gap = g.x0 - prev.x1; const same = JSON.stringify(prevLook) === JSON.stringify(looks[i]);
         if (gap > 0.9 * s) add('\t', NONE); else if (gap > 0.15 * s) add(' ', same ? looks[i] : NONE);

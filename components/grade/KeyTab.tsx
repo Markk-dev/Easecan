@@ -71,12 +71,26 @@ export default function KeyTab({ e, set, onDone }: { e: GradeExam; set: (f: (e: 
     else if (ev.key === 'ArrowUp') { ev.preventDefault(); rows.current[i - 1]?.focus(); }
     else if (ev.key === 'Backspace' || ev.key === 'Delete') setKey(q.n, []);
   };
+  // on a phone or a tablet the bar stays under the top bar as the questions scroll; the exam's title, gone by then, shows
+  // in it small. A mark just above the bar tells when: it changes nothing's size, so the page never jumps
+  const mark = useRef<HTMLDivElement>(null);
+  const [stuck, setStuck] = useState(false);
+  useEffect(() => {
+    const el = mark.current; if (!el) return;
+    const nav = document.querySelector<HTMLElement>('.app-nav')?.offsetHeight ?? 57;
+    const io = new IntersectionObserver(([x]) => setStuck(!x.isIntersecting && x.boundingClientRect.top < nav + 1), { rootMargin: `-${nav}px 0px 0px 0px` });
+    io.observe(el); return () => io.disconnect();
+  }, []);
   let idx = -1;
   const most = Math.max(2, ...gradable.map(q => q.choices.length));
   return (
     <div className="g-panel">
-      <div className="k-bar">
-        <p className="k-status">{left ? <><b className="g-due">{left} not keyed</b> of {gradable.length}</> : <>All {gradable.length} keyed</>}</p>
+      <div ref={mark} aria-hidden />
+      <div className="k-bar" data-stuck={stuck || undefined}>
+        <div className="k-head">
+          <p className="k-status">{left ? <><b className="g-due">{left} not keyed</b> of {gradable.length}</> : <>All {gradable.length} keyed</>}</p>
+          <p className="k-mini" aria-hidden><b>{e.title}</b>{left ? <span className="g-due">{left} not keyed</span> : <span>All {gradable.length} keyed</span>}</p>
+        </div>
         <div className="k-tools">
           <div className="seg"><button aria-pressed={only === 'all'} onClick={() => setOnly('all')}>All</button><button aria-pressed={only === 'missing'} onClick={() => setOnly('missing')} disabled={!left && only === 'all'}>Not keyed</button></div>
           <button className="btn sm" onClick={() => setPasteOpen(true)} aria-haspopup="dialog"><Ico n="clipboard" s={17} />Paste key</button>

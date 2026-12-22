@@ -18,7 +18,9 @@
 /* header */
 .lp-nav { position: sticky; top: 0; z-index: 50; transition: background-color .3s, box-shadow .3s; }
 .lp-nav[data-scrolled=true] { background: rgba(250, 249, 245, .96); box-shadow: 0 1px 0 var(--line); }
-.lp-nav-in { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 24px; height: 68px; }
+.lp-nav-in { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 24px; height: var(--nav-h); }
+.lp-nav .wrap { max-width: none; padding-inline: var(--nav-x); }
+.fm .nav-in { padding-inline: max(var(--nav-m), calc(50% - 576px)); } /* the app in the film: by its own window's width */
 .lp-nav .brand { justify-self: start; text-decoration: none; }
 .lp-links { display: flex; align-items: center; gap: 34px; }
 .lp-nav-end { justify-self: end; }
@@ -211,7 +213,7 @@
 /* "How it works": the heading stays put while the cards stack under it; each card steps back and dims as the next
    covers it. The heading keeps its place until the last card leaves: its bottom margin reaches as far down as the
    last card does (and the stack pulls back up by the same amount), so both let go at the same moment. */
-.lp-how { --nav: 68px; --hh: 150px; --gap: 14px; --top: calc(var(--nav) + var(--hh) + var(--gap));
+.lp-how { --nav: var(--nav-h); --hh: 150px; --gap: 14px; --top: calc(var(--nav) + var(--hh) + var(--gap));
   --ch: min(480px, calc(100svh - var(--top) - 2 * var(--gap) - 18px)); margin-top: 116px; scroll-margin-top: var(--nav); }
 .how-head { position: sticky; top: var(--nav); z-index: 8; background: var(--surface-page); margin-bottom: calc(var(--ch) + 3 * var(--gap)); }
 .how-in { display: flex; flex-direction: column; align-items: center; gap: 10px; padding-top: 16px; padding-bottom: 14px; text-align: center; }

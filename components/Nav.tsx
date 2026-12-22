@@ -2,7 +2,9 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import Ico, { IcoName } from '@/components/icons';
+import type { IcoName } from '@/components/icons';
+import LiveMark from '@/components/LiveMark';
+import MainDock from '@/components/MainDock';
 import { MARK_BAND, MARK_EYES, MARK_FACE, MARK_VIEW } from '@/components/mark';
 
 /** The app icon's tile: a tick on clay, drawn like the app's buttons (an ink edge, a hard ink shadow, corners a little
@@ -31,11 +33,12 @@ export function BrandMark({ className = 'brand-mark' }: { className?: string }) 
 }
 
 /** Brand: the mark, and beside it the name in a teacher's handwriting. In a nav (fold) the name gives way to the mark
-    alone on phones and small tablets, below 768px; the nav's links carry the name in their aria-label. */
-export function Logo({ h = 24, fold = false }: { h?: number; fold?: boolean }) {
+    alone on phones and small tablets, below 768px; the nav's links carry the name in their aria-label. In the app the
+    mark is alive: with nothing going on it looks about, thinks, and in the end falls asleep (LiveMark.tsx). */
+export function Logo({ h = 24, fold = false, live = false }: { h?: number; fold?: boolean; live?: boolean }) {
   return (
     <span className="logo" data-fold={fold || undefined} style={{ fontSize: Math.round(h * 1.3) }}>
-      <BrandMark />
+      {live ? <LiveMark /> : <BrandMark />}
       <span className="brand-word">Easecan</span>
     </span>
   );
@@ -83,8 +86,7 @@ function SiteNav({ at }: { at: string }) {
     <header className="lp-nav" data-scrolled={scrolled || menu} ref={bar}>
       <div className="wrap lp-nav-in">
         <Link href="/" className="brand" aria-label={at === '/' ? 'Easecan home' : 'Back to Easecan'}>
-          {at !== '/' && <Ico n="left" s={19} className="brand-back" />}
-          <Logo h={26} fold />
+          <Logo h={24} fold />
         </Link>
         <nav className="lp-links" aria-label="Site">{SITE_LINKS.map((l, i) => link(l, i, 'lp-nl'))}</nav>
         <div className="lp-nav-end">
@@ -104,9 +106,11 @@ const APP_LINKS: { href: string; label: string; icon: IcoName; on: (p: string) =
   { href: '/grade/records/', label: 'Records', icon: 'records', on: p => p.startsWith('/grade/records/') },
 ];
 
-/** App navigation; on the site's pages, the site's header. On a tablet or computer: the logo on the left, an open exam's
-    sections in the middle (#nav-sections, filled by the exam page), the app's two pages on the right. On a phone the pages, or
-    the exam's sections, sit in a dock at the bottom, and the Easecan brand acts as a back button to the parent screen. */
+/** App navigation; on the site's pages, the site's header. On a computer: the logo on the left, an open exam's sections in
+    the middle (#nav-sections, filled by the exam page), the app's two pages on the right. On a tablet the two pages, with
+    Scan between them, are in a dock at the bottom (MainDock.tsx) instead, except in an open exam. On a phone the pages, or
+    the exam's sections, are always in the dock, and the logo leads to the parent screen (an exam's own page has its
+    "Exams" link for that too). */
 export default function Nav() {
   const path = usePathname() || '/';
   const cur = path === '/index.html' ? '/' : path.endsWith('/') ? path : path + '/';
@@ -121,8 +125,7 @@ export default function Nav() {
       <nav className="nav app-nav" aria-label="Main">
         <div className="nav-in">
           <Link href="/grade/" className="brand" aria-label={phone ? 'Back to Exams' : 'Easecan'}>
-            <Ico n="left" s={19} className="brand-back" />
-            <Logo h={24} fold />
+            <Logo h={24} fold live />
           </Link>
           <div id="nav-sections" className="nav-sections" />
         </div>
@@ -137,8 +140,7 @@ export default function Nav() {
       <nav className="nav app-nav" aria-label="Main">
         <div className="nav-in">
           <Link href={brandHref} className="brand" aria-label={brandLabel}>
-            <Ico n="left" s={19} className="brand-back" />
-            <Logo h={24} fold />
+            <Logo h={24} fold live />
           </Link>
           <div id="nav-sections" className="nav-sections" />
           <div className="nav-links">
@@ -146,9 +148,7 @@ export default function Nav() {
           </div>
         </div>
       </nav>
-      <nav className="dock main-dock" aria-label="Main">
-        {APP_LINKS.map(l => <Link key={l.href} href={l.href} className="dock-link" aria-current={l.on(cur) ? 'page' : undefined}><Ico n={l.icon} s={22} /><span>{l.label}</span></Link>)}
-      </nav>
+      <MainDock cur={cur} pages={APP_LINKS} />
     </>
   );
 }

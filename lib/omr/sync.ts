@@ -98,6 +98,13 @@ export function parseLinkHash(hash: string): { peerId: string; token: string } |
   return { peerId, token };
 }
 
+/** The link inside the laptop's QR code, as the hash of the link page; null for any other code. Only the hash is taken,
+    never the address before it, so a code from somewhere else cannot open a page. */
+export function linkInQr(text: string): string | null {
+  const m = /\/grade\/link\/?#(.+)$/.exec(text.trim()); const l = m && parseLinkHash(m[1]);
+  return l && l.token ? `${l.peerId}.${l.token}` : null;
+}
+
 export function liteOf(e: GradeExam, p: Paper): LitePaper {
   const s = scorePaper(e, p.answers, p.overrides);
   return { id: p.id, at: p.at, name: p.name, score: s.score, total: s.total, flags: s.flags };

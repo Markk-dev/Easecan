@@ -165,6 +165,49 @@ function splitLines(p: Para): Line[] {
   if (!out.length && p.num) out.push({ text: '', segs: [], num: p.num });
   return out;
 }
+/** letters, dots and brackets as other programs write them: full-width (Ａ．), and marks that take no room on the page */
+const plain = (s: string) => s.replace(/[\u200b-\u200d\u2060\ufeff\u00ad]/g, '').replace(/[\uff01-\uff5e]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/[\u2000-\u200a\u202f\u3000]/g, ' ');
+/** Choice letters without the space after them, or with one before the dot ("A.13 g/dL", "(b)Iron", "C . Zinc"): typed
+    that way, or read from a PDF whose gaps are too small to see. The space is put right, so the reader below meets one
+    form only. A letter counts when it is the next one due in its question and, for an A, when a B follows it; so
+    "E.coli" or "e.g." starting a line stays part of the text. */
+const LOOSE_OPT = /^\s*\(?([A-Ha-h])\s?[.)]\s*/;
+function tidyChoices(lines: Line[]) {
+  let due = 0, close = false; // the next letter of the question we are in, and whether its choices are typed without a space
+  const at = (l: Line | undefined) => { const m = l && !l.num ? LOOSE_OPT.exec(l.text) : null; return m ? m[1].toUpperCase().charCodeAt(0) - 65 : -1; };
+  const put = (line: Line, a: number, b: number, s: string) => {
+    let pos = 0; let done = false;
+    line.segs = line.segs.map(sg => {
+      const from = Math.max(0, a - pos), to = Math.min(sg.text.length, b - pos); pos += sg.text.length;
+      if (to <= from && !(from === 0 && to === 0 && !done && a === b)) return sg;
+      const ins = done ? '' : s; done = true;
+      return { ...sg, text: sg.text.slice(0, from) + ins + sg.text.slice(Math.max(from, to)) };
+    });
+    line.text = line.segs.map(x => x.text).join('');
+  };
+  lines.forEach((line, i) => {
+    if (line.num) { if (line.num.fmt === 'decimal') { due = 0; close = false; } return; }
+    if (Q_RE.test(line.text)) { due = 0; close = false; return; }
+    const m = LOOSE_OPT.exec(line.text); if (!m) return;
+    const k = at(line); const right = /^\s*\(?[A-Ha-h][.)]\s/.test(line.text); const next = line.text[m[0].length] || '';
+    if (!right) {
+      if (/^\s*e\.\s?g\b/i.test(line.text) || k !== due) return;
+      if (k === 0) { // an A: its B comes within a few lines, before another A or the next question
+        let j = i + 1; while (j < lines.length && j <= i + 6 && at(lines[j]) !== 1 && at(lines[j]) !== 0 && !Q_RE.test(lines[j].text)) j++;
+        if (at(lines[j]) !== 1 || j > i + 6) return;
+        close = true;
+      } else if (!close && /[a-z]/.test(next)) return;
+      put(line, 0, m[0].length, `${m[1]}. `);
+    }
+    due = k + 1;
+    // more choices on the same line, set apart by a tab or a run of spaces
+    const more = /(\t|\s{2,})\(?([A-Ha-h])\s?[.)]\s*/g; more.lastIndex = 2; let n: RegExpExecArray | null;
+    while ((n = more.exec(line.text))) {
+      if (n[2].toUpperCase().charCodeAt(0) - 65 !== due) continue;
+      const s = `${n[1]}${n[2]}. `; put(line, n.index, n.index + n[0].length, s); more.lastIndex = n.index + s.length; due++;
+    }
+  });
+}
 /** marks over [a, b) of a line, as fractions of the visible characters */
 function marksIn(segs: Seg[], a: number, b: number) {
   let pos = 0, n = 0; const m = { hl: 0, b: 0, u: 0, color: 0, strike: 0 };
@@ -217,45 +260,45 @@ export function examFromParas(paras: Para[], name: string): Exam {
     });
   };
 
-  paras.forEach(p => {
-    splitLines(p).forEach(line => {
-      const t = line.text.replace(/ /g, ' ');
-      const tt = t.trim();
-      if (KEY_HEAD.test(tt)) { inKey = true; return; }
-      if (inKey) { // "1. B   2. C", "1) b", "1-B", tables of numbers and letters
-        const re = /(\d{1,3})\s*[.)\-:]?\s*(T(?:RUE)?|F(?:ALSE)?|[A-H])\b/gi; let m: RegExpExecArray | null; let any = false;
-        while ((m = re.exec(tt))) { any = true; const v = m[2].toUpperCase(); keyPairs.set(+m[1], [v.startsWith('T') && v.length > 1 ? 'T' : v.startsWith('F') && v.length > 1 ? 'F' : v]); }
-        if (any) return;
-      }
-      if (PART_RE.test(tt) && !Q_RE.test(tt) && !(line.num && line.num.fmt === 'decimal')) { startPart(tt); qLevel = null; return; }
-      if (q && /^(?:answer|ans|key|correct answer)\s*[:\-]\s*([A-H]|T(?:rue)?|F(?:alse)?)\b/i.test(tt)) {
-        const v = tt.match(/[:\-]\s*([A-H]|T(?:rue)?|F(?:alse)?)/i)![1].toUpperCase(); (q as Question).key = [v[0]]; (q as Question).keySrc = 'answer line'; return;
-      }
-      const num = line.num;
-      // auto-numbered question: a decimal list item (the first decimal level seen is the question level)
-      if (num && num.fmt === 'decimal' && (qLevel === null || num.level === qLevel)) {
-        if (!tt) return; // an empty list item (Word still shows its number, but there is no question)
-        qLevel = num.level; newQ(+num.label || lastNum + 1, t.replace(/^\s*\d{1,3}\s*[.)]\s+/, '')); return;
-      }
-      // auto-lettered choice
-      if (num && /Letter$/.test(num.fmt) && q) { addChoices({ ...line, text: t }, num.label); return; }
-      const mq = tt.match(Q_RE);
-      if (mq && !(q && /^[A-H][.)]/.test(tt))) {
-        // "1. question" (also "1. question  A. x  B. y" on one line)
-        const body = mq[2]; const lead = t.indexOf(body);
-        const firstOpt = (() => { OPT_SPLIT.lastIndex = 0; const m = OPT_SPLIT.exec(body); return m && m.index > 0 && /\s{2,}|\t/.test(body.slice(m.index - 1, m.index + 1)) ? m.index : -1; })();
-        newQ(+mq[1], firstOpt > 0 ? body.slice(0, firstOpt) : body);
-        if (firstOpt > 0) addChoices({ text: t.slice(lead + firstOpt), segs: sliceSegs(line.segs, lead + firstOpt) });
-        return;
-      }
-      if (q && /^\(?[A-Ha-h][.)]\s+/.test(tt)) { addChoices({ ...line, text: tt, segs: sliceSegs(line.segs, t.indexOf(tt)) }); return; }
-      // a numbered list of plain lines right after a question with no letters: choices written without letters
-      if (q && num && num.level > (qLevel ?? 0) && !/Letter$/.test(num.fmt)) { addChoices({ ...line, text: t }, String.fromCharCode(65 + (q as Question).choices.length)); return; }
-      // text that continues the question stem before any choice
-      if (q && !(q as Question).choices.length && tt && !/^(name|date|score|section)\s*:/i.test(tt)) { (q as Question).text += ' ' + tt; return; }
-      if (!q && part < 0 && /multiple choice|true or false|identification|direction/i.test(tt)) { startPart(tt); return; }
-      if (part >= 0 && !q && TF_RE.test(tt)) { ex.parts[part].kind = 'tf'; partKind = 'tf'; }
-    });
+  const lines = paras.flatMap(p => splitLines({ ...p, segs: p.segs.map(s => ({ ...s, text: plain(s.text) })) }));
+  tidyChoices(lines);
+  lines.forEach(line => {
+    const t = line.text.replace(/ /g, ' ');
+    const tt = t.trim();
+    if (KEY_HEAD.test(tt)) { inKey = true; return; }
+    if (inKey) { // "1. B   2. C", "1) b", "1-B", tables of numbers and letters
+      const re = /(\d{1,3})\s*[.)\-:]?\s*(T(?:RUE)?|F(?:ALSE)?|[A-H])\b/gi; let m: RegExpExecArray | null; let any = false;
+      while ((m = re.exec(tt))) { any = true; const v = m[2].toUpperCase(); keyPairs.set(+m[1], [v.startsWith('T') && v.length > 1 ? 'T' : v.startsWith('F') && v.length > 1 ? 'F' : v]); }
+      if (any) return;
+    }
+    if (PART_RE.test(tt) && !Q_RE.test(tt) && !(line.num && line.num.fmt === 'decimal')) { startPart(tt); qLevel = null; return; }
+    if (q && /^(?:answer|ans|key|correct answer)\s*[:\-]\s*([A-H]|T(?:rue)?|F(?:alse)?)\b/i.test(tt)) {
+      const v = tt.match(/[:\-]\s*([A-H]|T(?:rue)?|F(?:alse)?)/i)![1].toUpperCase(); (q as Question).key = [v[0]]; (q as Question).keySrc = 'answer line'; return;
+    }
+    const num = line.num;
+    // auto-numbered question: a decimal list item (the first decimal level seen is the question level)
+    if (num && num.fmt === 'decimal' && (qLevel === null || num.level === qLevel)) {
+      if (!tt) return; // an empty list item (Word still shows its number, but there is no question)
+      qLevel = num.level; newQ(+num.label || lastNum + 1, t.replace(/^\s*\d{1,3}\s*[.)]\s+/, '')); return;
+    }
+    // auto-lettered choice
+    if (num && /Letter$/.test(num.fmt) && q) { addChoices({ ...line, text: t }, num.label); return; }
+    const mq = tt.match(Q_RE);
+    if (mq && !(q && /^[A-H][.)]/.test(tt))) {
+      // "1. question" (also "1. question  A. x  B. y" on one line)
+      const body = mq[2]; const lead = t.indexOf(body);
+      const firstOpt = (() => { OPT_SPLIT.lastIndex = 0; const m = OPT_SPLIT.exec(body); return m && m.index > 0 && /\s{2,}|\t/.test(body.slice(m.index - 1, m.index + 1)) ? m.index : -1; })();
+      newQ(+mq[1], firstOpt > 0 ? body.slice(0, firstOpt) : body);
+      if (firstOpt > 0) addChoices({ text: t.slice(lead + firstOpt), segs: sliceSegs(line.segs, lead + firstOpt) });
+      return;
+    }
+    if (q && /^\(?[A-Ha-h][.)]\s+/.test(tt)) { addChoices({ ...line, text: tt, segs: sliceSegs(line.segs, t.indexOf(tt)) }); return; }
+    // a numbered list of plain lines right after a question with no letters: choices written without letters
+    if (q && num && num.level > (qLevel ?? 0) && !/Letter$/.test(num.fmt)) { addChoices({ ...line, text: t }, String.fromCharCode(65 + (q as Question).choices.length)); return; }
+    // text that continues the question stem before any choice
+    if (q && !(q as Question).choices.length && tt && !/^(name|date|score|section)\s*:/i.test(tt)) { (q as Question).text += ' ' + tt; return; }
+    if (!q && part < 0 && /multiple choice|true or false|identification|direction/i.test(tt)) { startPart(tt); return; }
+    if (part >= 0 && !q && TF_RE.test(tt)) { ex.parts[part].kind = 'tf'; partKind = 'tf'; }
   });
 
   // kinds, keys from marks, true/false

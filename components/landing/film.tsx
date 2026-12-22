@@ -111,6 +111,7 @@ function AppNav({ tab }: { tab?: number }) {
       {tab === undefined ? (
         <nav className="dock main-dock">
           <a className="dock-link" aria-current="page"><Ico n="exams" s={22} /><span>Exams</span></a>
+          <a className="dock-link dock-scan"><Ico n="scan" s={22} /><span>Scan</span></a>
           <a className="dock-link"><Ico n="records" s={22} /><span>Records</span></a>
         </nav>
       ) : (
@@ -160,7 +161,6 @@ function LibraryScreen() {
             </span>
           </div>
         </header>
-        <a className="g-linkphone"><Ico n="phone" s={19} /><span><b>Scanning for a laptop?</b> Link this phone with its code</span><Ico n="right" s={17} /></a>
         <div className="g-lib">
           <aside className="g-folders">
             <FolderRows folders={FOLDERS} counts={{ sci7: 3, sci8: 1 }} value={ALL} onPick={noop} all={4} />

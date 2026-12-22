@@ -1,6 +1,6 @@
 'use client';
 /* Toasts: paper cards that slide in from the side, stay while hovered or focused, and can be swiped away. Titles are
-   one line; the body is clamped to two. */
+   one line; the body is clamped to two, a warning's or an error's to six. */
 import { useEffect, useRef, useState } from 'react';
 import { dismiss, subscribe, ToastItem } from '@/lib/toast';
 import Ico, { IcoName } from '@/components/icons';

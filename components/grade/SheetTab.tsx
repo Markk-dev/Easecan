@@ -20,13 +20,19 @@ function Preview({ ratio, reset, bar, children }: { ratio: number; reset: string
   const [fit, setFit] = useState(0); // the paper's width when it fits, in px
   const [z, setZ] = useState(1); const zr = useRef(1); zr.current = z;
   const drag = useRef<{ x: number; y: number; l: number; t: number } | null>(null);
+  const win = useRef({ w: 0, h: 0 });
   useEffect(() => setZ(1), [reset]);
   useLayoutEffect(() => {
     const el = stage.current; if (!el) return;
+    // Nothing the paper does may change what it is measured against, or it chases its own size and shakes. So the width is
+    // the stage's outer one, rounded down (its inner width shrinks when a scrollbar shows, and rounds up past the edge),
+    // and on a touch screen the window's height counts again only once its width changes: the browser's address bar
+    // sliding away under a scrolling finger is not a new size.
     const measure = () => {
-      const phone = window.innerWidth <= 720;
-      const maxH = phone ? Math.min(window.innerHeight * 0.6, 560) : Math.max(320, Math.min(window.innerHeight - 250, 720));
-      setFit(Math.round(Math.max(120, Math.min(el.clientWidth - 24, (maxH - 24) * ratio))));
+      if (win.current.w !== window.innerWidth || !matchMedia('(pointer: coarse)').matches) win.current = { w: window.innerWidth, h: window.innerHeight };
+      const { w, h } = win.current;
+      const maxH = w <= 720 ? Math.min(h * 0.6, 560) : Math.max(320, Math.min(h - 250, 720));
+      setFit(Math.floor(Math.max(120, Math.min(el.getBoundingClientRect().width - 24, (maxH - 24) * ratio))));
     };
     measure(); const ro = new ResizeObserver(measure); ro.observe(el); window.addEventListener('resize', measure);
     return () => { ro.disconnect(); window.removeEventListener('resize', measure); };
@@ -68,7 +74,7 @@ function Preview({ ratio, reset, bar, children }: { ratio: number; reset: string
           <button className="btn ghost icon sm" onClick={() => step(1)} disabled={z >= 4} aria-label="Zoom in"><Ico n="plus" s={17} /></button>
         </div>
       </div>
-      <div ref={stage} className="s-stage" data-zoomed={z > 1 || undefined} style={{ height: fit ? Math.round(fit / ratio) + 24 : undefined }}
+      <div ref={stage} className="s-stage" data-zoomed={z > 1 || undefined} style={{ height: fit ? Math.ceil(fit / ratio) + 24 : undefined }}
         onDoubleClick={ev => zoomTo(zr.current > 1 ? 1 : 2.5, ev.clientX, ev.clientY)}
         onPointerDown={ev => { const el = stage.current; if (!el || zr.current <= 1 || ev.pointerType !== 'mouse' || ev.button) return; drag.current = { x: ev.clientX, y: ev.clientY, l: el.scrollLeft, t: el.scrollTop }; el.setPointerCapture(ev.pointerId); }}
         onPointerMove={ev => { const d = drag.current, el = stage.current; if (!d || !el) return; el.scrollLeft = d.l - (ev.clientX - d.x); el.scrollTop = d.t - (ev.clientY - d.y); }}

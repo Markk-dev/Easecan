@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import Ico from '@/components/icons';
 import CodeSlots from '@/components/grade/CodeSlots';
+import ScanMenu from '@/components/grade/ScanMenu';
 import ScanTab from '@/components/grade/ScanTab';
 import LeaveGuard from '@/components/grade/LeaveGuard';
 import { DeletePaperConfirm, SwipeDeleteRow, useCompact } from '@/components/grade/SwipeDelete';
@@ -43,6 +44,7 @@ function LinkedScanner({ peerId, token }: { peerId: string; token: string }) {
 
   return (
     <div className="wrap g-page lnk-page">
+      <Link href="/grade/" className="g-back"><Ico n="left" s={18} />Exams</Link>
       <header className="lnk-head">
         <div className="lnk-bar">
           <span className="sc-status" data-state={pillState} aria-live="polite"><i aria-hidden />{pillLabel}</span>
@@ -147,19 +149,22 @@ function LinkedScanner({ peerId, token }: { peerId: string; token: string }) {
 /** no link in the address: type the six digits the laptop shows */
 function CodeEntry() {
   const [code, setCode] = useState('');
+  const [camera, setCamera] = useState(false);
   const go = (c: string) => { if (/^\d{6}$/.test(c)) location.hash = `ec-${c}`; };
   return (
     <div className="wrap g-page lnk-page">
+      <Link href="/grade/" className="g-back"><Ico n="left" s={18} />Exams</Link>
       <form className="g-empty lnk-card lnk-code" onSubmit={ev => { ev.preventDefault(); go(code); }}>
         <Ico n="phone" s={30} />
         <b>Link this phone to your laptop</b>
-        <p>Type the six-digit code from the Scan tab on your laptop, or scan its QR code with your camera.</p>
+        <p>Type the six-digit code from the Scan tab on your laptop, or scan its QR code.</p>
         <CodeSlots value={code} autoFocus onChange={c => { setCode(c); if (c.length === 6) go(c); }} />
         <div className="lnk-acts">
           <button type="submit" className="btn primary" disabled={code.length !== 6}>Link</button>
-          <Link href="/grade/" className="btn">Exams</Link>
+          <button type="button" className="btn" onClick={() => setCamera(true)}><Ico n="qr" s={18} />Scan QR code</button>
         </div>
       </form>
+      <ScanMenu open={camera} onClose={() => setCamera(false)} start="qr" />
     </div>
   );
 }
